@@ -1,0 +1,1 @@
+Set the database hostname and password from the PostgreSQL app. Generate a strong encryption key once and retain it across reinstalls and restores. Configure MQTT for core-mosquitto or an external broker. The web UI is available on port 4000. Database startup checks verify TCP connectivity, not credentials.

@@ -1,0 +1,19 @@
+name: TeslaMate Grafana
+version: "0.1.0"
+slug: teslamate_grafana
+description: Official TeslaMate Grafana dashboards
+arch: [amd64, aarch64]
+startup: application
+boot: auto
+init: false
+ports:
+  3000/tcp: 3000
+webui: "http://[HOST]:[PORT:3000]"
+options:
+  database_host: ""
+  database_password: ""
+  admin_password: ""
+schema:
+  database_host: str
+  database_password: password
+  admin_password: password

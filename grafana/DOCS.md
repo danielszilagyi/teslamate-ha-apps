@@ -1,0 +1,1 @@
+Set the same database hostname and password as TeslaMate. Set a strong Grafana admin password before first start. The upstream TeslaMate dashboards and provisioning are inherited from the image. Grafana data persists in /data/grafana. Changing the initial admin password option does not reset an existing Grafana account.

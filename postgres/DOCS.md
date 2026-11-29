@@ -1,0 +1,1 @@
+Set database_password before first start. Use the internal hostname from the Info page in TeslaMate and Grafana. Port 5432 is internal only. Changing the option after initialization does not change the existing database role password; rotate it in PostgreSQL as well. Data is stored in /data/postgres. Do not change PostgreSQL major versions without a migration.
