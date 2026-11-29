@@ -10,4 +10,8 @@ Existing installations with manually configured MQTT should select manual mode t
 
 ## Startup
 
-The initialization wrapper reads the protected options file as root and then drops privileges to the upstream nonroot user. The upstream entrypoint waits for PostgreSQL and applies database migrations. The web UI is available on port 4000.
+The initialization wrapper reads the protected options file as root and then drops privileges to the upstream nonroot user. The upstream entrypoint waits for PostgreSQL and applies database migrations. The web UI is available through Supervisor ingress.
+
+## Ingress
+
+Open Web UI or enable Show in sidebar to open TeslaMate through Home Assistant. The panel is restricted to HA administrators. Enter the Tesla API tokens in TeslaMate's own authentication page; Home Assistant ingress does not replace Tesla account authorization. Port 4000 is loopback-only and no longer published. The ingress prefix is discovered at startup and passed to TeslaMate using URL_PATH. The reverse proxy supports LiveView WebSocket upgrades.

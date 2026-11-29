@@ -31,11 +31,23 @@ if [ "$(jq -r '.mqtt_enabled' "$opts")" = true ]; then
 else
   export DISABLE_MQTT=true
 fi
-unset SUPERVISOR_TOKEN
+# Phoenix generates asset, form and LiveView URLs using the ingress prefix.
+info=$(curl -fsS --max-time 15 -H "Authorization: Bearer ${SUPERVISOR_TOKEN:?Missing Supervisor token}" http://supervisor/addons/self/info)
+URL_PATH=$(printf '%s' "$info" | jq -er '.data.ingress_url | strings | select(startswith("/api/hassio_ingress/"))')
+URL_PATH=${URL_PATH%/}
+export URL_PATH HTTP_BINDING_ADDRESS=127.0.0.1
+unset info SUPERVISOR_TOKEN
 # Preserve upstream database migration and startup behavior.
 cd /opt/app
 if command -v su-exec >/dev/null; then
-  exec su-exec nonroot:nonroot /bin/sh /entrypoint.sh "$@"
+  su-exec nonroot:nonroot /bin/sh /entrypoint.sh "$@" &
 else
-  exec gosu nonroot:nonroot /bin/sh /entrypoint.sh "$@"
+  gosu nonroot:nonroot /bin/sh /entrypoint.sh "$@" &
 fi
+teslamate_pid=$!
+nginx -c /etc/teslamate-nginx.conf -g "daemon off;" &
+nginx_pid=$!
+trap 'kill "$teslamate_pid" "$nginx_pid" 2>/dev/null || true' EXIT
+trap 'exit 0' TERM INT
+while kill -0 "$teslamate_pid" 2>/dev/null && kill -0 "$nginx_pid" 2>/dev/null; do sleep 1; done
+exit 1
