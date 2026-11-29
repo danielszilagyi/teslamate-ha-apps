@@ -1,11 +1,13 @@
 name: TeslaMate
-version: "0.1.0"
+version: "0.1.1"
 slug: teslamate
 description: Tesla vehicle data logger
 arch: [amd64, aarch64]
 startup: application
 boot: auto
 init: false
+services:
+  - mqtt:want
 ports:
   4000/tcp: 4000
 webui: "http://[HOST]:[PORT:4000]"
@@ -14,6 +16,7 @@ options:
   database_password: ""
   encryption_key: ""
   mqtt_enabled: true
+  mqtt_mode: supervisor
   mqtt_host: core-mosquitto
   mqtt_port: 1883
   mqtt_username: ""
@@ -23,6 +26,7 @@ schema:
   database_password: password
   encryption_key: password
   mqtt_enabled: bool
+  mqtt_mode: list(supervisor|manual)
   mqtt_host: str
   mqtt_port: port
   mqtt_username: str

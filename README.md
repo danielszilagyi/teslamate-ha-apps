@@ -8,11 +8,11 @@ Add https://github.com/danielszilagyi/teslamate-ha-apps to Settings → Apps →
 
 1. Install TeslaMate PostgreSQL, set a strong unique database password and start it.
 2. Find its internal hostname on the app's Info page (typically a repository hash followed by the slug, with hyphens). Use that exact hostname in both other apps.
-3. Install TeslaMate. Set the database password, hostname, a stable random encryption key (e.g. `openssl rand -hex 32`), and MQTT credentials. Start it.
+3. Install TeslaMate. Set the database password, hostname, a stable random encryption key (e.g. `openssl rand -hex 32`), and leave MQTT mode set to supervisor for HA Mosquitto. Start it.
 4. Install TeslaMate Grafana, configure the same database connection and a unique Grafana admin password, then start it.
 5. Open TeslaMate on port 4000 and Grafana on port 3000. Sign in to TeslaMate using its upstream authentication flow. Grafana initially uses admin and the configured password.
 
-The default MQTT host is core-mosquitto; create a dedicated MQTT user in the Mosquitto app or use an existing authorized account. MQTT can be disabled.
+By default TeslaMate discovers MQTT credentials through Supervisor. Start the HA Mosquitto app first. For external MQTT select manual mode and configure the connection. MQTT can also be disabled.
 
 ## Storage and security
 
