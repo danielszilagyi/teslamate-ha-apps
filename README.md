@@ -10,12 +10,12 @@ Add https://github.com/danielszilagyi/teslamate-ha-apps to Settings → Apps →
 2. Find its internal hostname on the app's Info page (typically a repository hash followed by the slug, with hyphens). Use that exact hostname in both other apps.
 3. Install TeslaMate. Set the database password, hostname, a stable random encryption key (e.g. `openssl rand -hex 32`), and leave MQTT mode set to supervisor for HA Mosquitto. Start it.
 4. Install TeslaMate Grafana, configure the same database connection and a unique Grafana admin password, then start it.
-5. Open TeslaMate on port 4000 and Grafana on port 3000. Sign in to TeslaMate using its upstream authentication flow. Grafana initially uses admin and the configured password.
+5. Open TeslaMate on port 4000 and Grafana through Open Web UI or Show in sidebar. Sign in to TeslaMate using its upstream authentication flow. Grafana ingress uses the existing admin account and is restricted to HA administrators.
 
 By default TeslaMate discovers MQTT credentials through Supervisor. Start the HA Mosquitto app first. For external MQTT select manual mode and configure the connection. MQTT can also be disabled.
 
 ## Storage and security
 
-PostgreSQL and Grafana persist under their respective /data directories. Include all three apps in HA backups; also make regular logical PostgreSQL dumps and retain the TeslaMate encryption key securely. Stop writers before taking a consistent filesystem backup. Do not expose ports 4000 or 3000 directly to the Internet. TeslaMate itself is not an access-control boundary.
+PostgreSQL and Grafana persist under their respective /data directories. Include all three apps in HA backups; also make regular logical PostgreSQL dumps and retain the TeslaMate encryption key securely. Stop writers before taking a consistent filesystem backup. Do not expose TeslaMate port 4000 directly to the Internet. Grafana is ingress-only. TeslaMate itself is not an access-control boundary.
 
 This initial implementation is untested on HAOS. Upstream application images currently use rolling latest tags; PostgreSQL is pinned to major 17. Before production use, pin tested image versions and validate upgrades, backups and restores. Supported architectures are intended to be amd64 and aarch64, subject to upstream image availability. Rebuilding an app may pull a newer upstream image.
