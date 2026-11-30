@@ -1,11 +1,12 @@
 name: TeslaMate PostgreSQL
-version: "0.1.0"
+version: "0.1.1"
 slug: teslamate_postgres
 description: Dedicated PostgreSQL database for TeslaMate
 arch: [amd64, aarch64]
-startup: services
+startup: system
 boot: auto
 init: false
+timeout: 60
 options:
   database_password: ""
 schema:
