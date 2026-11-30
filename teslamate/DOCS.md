@@ -14,4 +14,8 @@ The initialization wrapper reads the protected options file as root and then dro
 
 ## Ingress
 
-Open Web UI or enable Show in sidebar to open TeslaMate through Home Assistant. The panel is restricted to HA administrators. Enter the Tesla API tokens in TeslaMate's own authentication page; Home Assistant ingress does not replace Tesla account authorization. Port 4000 is loopback-only and no longer published. The ingress prefix is discovered at startup and passed to TeslaMate using URL_PATH. The reverse proxy supports LiveView WebSocket upgrades.
+Open Web UI or enable Show in sidebar to open TeslaMate through Home Assistant. The panel is restricted to HA administrators. Enter the Tesla API tokens in TeslaMate's own authentication page; Home Assistant ingress does not replace Tesla account authorization. Port 4000 is disabled by default. The proxy translates TeslaMate's generated URL prefix separately for ingress and direct access. The reverse proxy supports LiveView WebSocket upgrades.
+
+## Optional direct LAN access
+
+In the app Configuration → Network section, enter 4000 for 4000/tcp to publish the direct HTTP listener. Leave it empty to disable direct access. Restart the app after changing the mapping. Ingress and sidebar access remain available regardless of this mapping. Browse to http://<HA-LAN-IP>:4000/. TeslaMate does not provide web access authentication. Anyone who can reach the direct port can use the UI; enable only on a trusted network. Do not forward this port on your router or expose it to the Internet. Host port mappings are not LAN firewall rules.

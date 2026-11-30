@@ -31,12 +31,9 @@ if [ "$(jq -r '.mqtt_enabled' "$opts")" = true ]; then
 else
   export DISABLE_MQTT=true
 fi
-# Phoenix generates asset, form and LiveView URLs using the ingress prefix.
-info=$(curl -fsS --max-time 15 -H "Authorization: Bearer ${SUPERVISOR_TOKEN:?Missing Supervisor token}" http://supervisor/addons/self/info)
-URL_PATH=$(printf '%s' "$info" | jq -er '.data.ingress_url | strings | select(startswith("/api/hassio_ingress/"))')
-URL_PATH=${URL_PATH%/}
-export URL_PATH HTTP_BINDING_ADDRESS=127.0.0.1
-unset info SUPERVISOR_TOKEN
+# Use a neutral URL prefix; nginx translates it per listener.
+export URL_PATH=/__ha_app_prefix__ HTTP_BINDING_ADDRESS=127.0.0.1 PORT=4001
+unset SUPERVISOR_TOKEN
 # Preserve upstream database migration and startup behavior.
 cd /opt/app
 if command -v su-exec >/dev/null; then
