@@ -8,6 +8,10 @@ For an external broker, set mqtt_mode to manual and supply the hostname, port an
 
 Existing installations with manually configured MQTT should select manual mode to retain those settings.
 
+## Home Assistant MQTT discovery
+
+Discovery is enabled by default when MQTT is enabled. Set `mqtt_home_assistant_discovery` to false to opt out. The default discovery prefix is `homeassistant`; change `mqtt_home_assistant_discovery_prefix` if your HA MQTT integration uses a different prefix. Optionally set `mqtt_home_assistant_discovery_url` to the TeslaMate web URL (for example `http://192.168.1.100:4000/`, with direct access enabled). Leave it empty to omit the URL. Discovery works in both Supervisor and manual MQTT modes.
+
 ## Startup
 
 The initialization wrapper reads the protected options file as root and then drops privileges to the upstream nonroot user. The upstream entrypoint waits for PostgreSQL and applies database migrations. The web UI is available through Supervisor ingress.

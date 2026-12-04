@@ -28,6 +28,15 @@ if [ "$(jq -r '.mqtt_enabled' "$opts")" = true ]; then
     MQTT_PASSWORD=$(jq -r '.mqtt_password' "$opts")
   fi
   export MQTT_HOST MQTT_PORT MQTT_USERNAME MQTT_PASSWORD
+  MQTT_HOME_ASSISTANT_DISCOVERY=$(jq -r '.mqtt_home_assistant_discovery != false' "$opts")
+  MQTT_HOME_ASSISTANT_DISCOVERY_PREFIX=$(jq -r '.mqtt_home_assistant_discovery_prefix // "homeassistant"' "$opts")
+  export MQTT_HOME_ASSISTANT_DISCOVERY MQTT_HOME_ASSISTANT_DISCOVERY_PREFIX
+  discovery_url=$(jq -r '.mqtt_home_assistant_discovery_url // ""' "$opts")
+  unset MQTT_HOME_ASSISTANT_DISCOVERY_URL
+  if [ -n "$discovery_url" ]; then
+    export MQTT_HOME_ASSISTANT_DISCOVERY_URL="$discovery_url"
+  fi
+  unset discovery_url
 else
   export DISABLE_MQTT=true
 fi
