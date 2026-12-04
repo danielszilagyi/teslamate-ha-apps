@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.5
+- Redirect requests containing the internal URL prefix to the correct public path when they reach the app proxy, avoiding 404s after LiveView full-page navigation.
+- Correct cookie path rewriting for paths with or without a trailing slash.
+- LiveView WebSocket navigation messages themselves are not rewritten; ingress navigation outside the ingress prefix remains a limitation.
+
 ## 0.1.4
 - Enable Home Assistant MQTT discovery by default.
 - Add configurable discovery prefix and optional TeslaMate URL.
