@@ -2,11 +2,20 @@
 set -eu
 opts=/data/options.json
 export DATABASE_USER=teslamate DATABASE_NAME=teslamate DATABASE_PORT=5432
-DATABASE_HOST=$(jq -er '.database_host | select(length > 0)' "$opts")
-DATABASE_PASS=$(jq -er '.database_password | select(length > 0)' "$opts")
-GF_SECURITY_ADMIN_PASSWORD=$(jq -er '.admin_password | select(length > 0)' "$opts")
+echo "Reading Grafana configuration..."
+required_option() {
+  if ! value=$(jq -er --arg key "$1" '.[$key] | strings | select(length > 0)' "$opts"); then
+    echo "ERROR: Required configuration option '$1' is missing or empty." >&2
+    return 1
+  fi
+  printf '%s' "$value"
+}
+DATABASE_HOST=$(required_option database_host)
+DATABASE_PASS=$(required_option database_password)
+GF_SECURITY_ADMIN_PASSWORD=$(required_option admin_password)
 export DATABASE_HOST DATABASE_PASS GF_SECURITY_ADMIN_PASSWORD
 export GF_PATHS_DATA=/data/grafana GF_PATHS_PLUGINS=/data/grafana/plugins
+echo "Preparing Grafana data directory..."
 mkdir -p "$GF_PATHS_DATA" "$GF_PATHS_PLUGINS"
 chown -R 472:0 "$GF_PATHS_DATA"
 # Use a neutral URL prefix; nginx translates it per listener.
@@ -19,14 +28,17 @@ export GF_AUTH_PROXY_AUTO_SIGN_UP=false GF_AUTH_PROXY_WHITELIST=127.0.0.1
 export GF_AUTH_BASIC_ENABLED=true GF_AUTH_DISABLE_LOGIN_FORM=false
 export GF_AUTH_DISABLE_SIGNOUT_MENU=false GF_AUTH_ANONYMOUS_ENABLED=false
 export GF_SERVER_ENABLE_GZIP=false GF_USERS_ALLOW_SIGN_UP=false
+echo "Waiting for PostgreSQL at $DATABASE_HOST:$DATABASE_PORT..."
 for i in $(seq 1 60); do
   if nc -z -w 2 "$DATABASE_HOST" "$DATABASE_PORT"; then
+    echo "PostgreSQL is reachable. Starting Grafana..."
     if command -v su-exec >/dev/null; then
       su-exec 472:0 /run.sh "$@" &
     else
       gosu 472:0 /run.sh "$@" &
     fi
     grafana_pid=$!
+    echo "Starting Nginx..."
     nginx -c /etc/teslamate-nginx.conf -g "daemon off;" &
     nginx_pid=$!
     trap 'kill "$grafana_pid" "$nginx_pid" 2>/dev/null || true' TERM INT EXIT
