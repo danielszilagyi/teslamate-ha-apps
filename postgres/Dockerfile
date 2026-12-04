@@ -1,4 +1,4 @@
-FROM postgres:17-alpine
+FROM postgres:18-alpine
 RUN apk add --no-cache jq
 COPY run.sh /usr/local/bin/ha-run
 RUN chmod 755 /usr/local/bin/ha-run
