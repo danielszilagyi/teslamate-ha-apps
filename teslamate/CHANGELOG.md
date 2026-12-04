@@ -1,0 +1,25 @@
+# Changelog
+
+## 0.1.4
+- Enable Home Assistant MQTT discovery by default.
+- Add configurable discovery prefix and optional TeslaMate URL.
+- Support discovery with both Supervisor-managed and manual MQTT connections.
+
+## 0.1.3
+- Add optional direct HTTP access on port 4000 alongside Supervisor ingress.
+- Keep direct port publishing disabled by default.
+- Separate ingress and direct URL rewriting.
+
+## 0.1.2
+- Add Supervisor ingress and an administrator-only sidebar panel.
+- Add reverse proxy support for the TeslaMate UI and LiveView WebSockets.
+
+## 0.1.1
+- Fix access to the protected app configuration file during startup.
+- Drop privileges before running the upstream TeslaMate entrypoint.
+- Add automatic MQTT connection settings and credentials through Supervisor.
+- Retain manual MQTT configuration and the option to disable MQTT.
+
+## 0.1.0
+- Initial Home Assistant app packaging using the upstream TeslaMate image.
+- Add database, encryption key and MQTT configuration.
