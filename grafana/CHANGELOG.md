@@ -1,0 +1,20 @@
+# Changelog
+
+## 0.1.3
+- Fix session cookie path rewriting for direct access and ingress, including paths without a trailing slash.
+- Add startup diagnostics and explicit errors for missing required configuration.
+- Retain the lightweight TCP database readiness check.
+
+## 0.1.2
+- Add optional direct HTTP access on port 3000 alongside Supervisor ingress.
+- Require Grafana authentication for direct access while retaining trusted proxy authentication for ingress.
+- Keep direct port publishing disabled by default.
+
+## 0.1.1
+- Add Supervisor ingress and an administrator-only sidebar panel.
+- Add trusted proxy authentication and WebSocket support.
+
+## 0.1.0
+- Initial Home Assistant app packaging using the upstream TeslaMate Grafana image.
+- Persist Grafana data and plugins under /data/grafana.
+- Wait for database connectivity before startup.
