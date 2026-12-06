@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 name: Vehicle Logger Database (Unofficial)
 version: "0.2.0"
 slug: vehicle_logger_postgres

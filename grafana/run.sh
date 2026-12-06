@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
 set -eu
 opts=/data/options.json
 export DATABASE_USER=teslamate DATABASE_NAME=teslamate DATABASE_PORT=5432
