@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+- Pin the PostgreSQL base image to 18.7-alpine.
+- Track PostgreSQL 18 minor releases with Renovate; major upgrades remain manual.
+
 ## 0.2.0
 - Upgrade the PostgreSQL image from major version 17 to 18.
 - Store PostgreSQL 18 data under /data/postgres18.

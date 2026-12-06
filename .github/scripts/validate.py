@@ -39,6 +39,11 @@ tag = image("teslamate").removeprefix("teslamate/teslamate:")
 require(re.fullmatch(r"\d+\.\d+\.\d+", tag), "Expected a stable upstream TeslaMate version")
 require(image("grafana") == f"teslamate/grafana:{tag}", "TeslaMate image versions differ")
 sources = read("SOURCES.md")
+postgres_image = image("postgres")
+require(re.fullmatch(r"postgres:18\.\d+-alpine", postgres_image), "Expected an explicit PostgreSQL 18 minor Alpine tag; major upgrades require manual review")
+require(f"| {postgres_image} |" in sources, "PostgreSQL source table differs from Dockerfile")
+require(f"for image in teslamate/teslamate:{tag} teslamate/grafana:{tag} {postgres_image};" in sources, "PostgreSQL source build example differs from Dockerfile")
+require(all(ref == postgres_image for ref in re.findall(r"postgres:\d+(?:\.\d+)?-alpine\b", sources)), "Stale PostgreSQL image reference in SOURCES.md")
 for reference in (
     f"teslamate/teslamate:{tag}",
     f"teslamate/grafana:{tag}",

@@ -62,7 +62,7 @@ Keep the original Compose stack and volumes intact until the destination has bee
 
 ## PostgreSQL upgrades
 
-PostgreSQL is currently pinned to major version 18. A manual PostgreSQL 17 to 18 migration has been completed successfully on an existing installation.
+PostgreSQL is pinned to an explicit minor release within major version 18. A manual PostgreSQL 17 to 18 migration has been completed successfully on an existing installation.
 
 Existing PostgreSQL 17 installations must follow the [major-version migration instructions](postgres/DOCS.md) before enabling the major-upgrade option. The old data directory is retained for safety. Remove it only after confirming the active data directory, validating the restored database and securing a fresh backup.
 
@@ -84,13 +84,13 @@ PostgreSQL and Grafana persist under their respective /data directories. Include
 
 The apps are running on two independent HAOS installations, including a migrated production TeslaMate stack. PostgreSQL major-version migration, MQTT discovery and Grafana data migration have been exercised in real deployments.
 
-This is an independently maintained deployment method, not an officially supported installation method of the TeslaMate project. TeslaMate and Grafana are pinned to upstream release `4.5.0`; upgrades require an explicit base-image tag change and app version bump. PostgreSQL remains pinned to its major version. The apps declare amd64 and aarch64 support, subject to upstream image availability. Not every architecture, upgrade path or backup/restore scenario has been tested.
+This is an independently maintained deployment method, not an officially supported installation method of the TeslaMate project. TeslaMate and Grafana are pinned to upstream release `4.5.0`; upgrades require an explicit base-image tag change and app version bump. PostgreSQL is pinned to an explicit minor release within major version 18. The apps declare amd64 and aarch64 support, subject to upstream image availability. Not every architecture, upgrade path or backup/restore scenario has been tested.
 
 ## Dependency updates
 
-Renovate groups stable releases of the two TeslaMate base images, increments both HA app patch versions, and synchronizes the release references in this README and SOURCES.md. PostgreSQL major upgrades remain manual. CI checks the matching upstream versions, source references, upstream LICENSE and NOTICE, app version increments when a base image changes, shell syntax and native amd64/aarch64 Docker builds.
+Renovate groups stable releases of the two TeslaMate base images, increments both HA app patch versions, and synchronizes the release references in this README and SOURCES.md. Renovate tracks PostgreSQL 18 minor releases in separate PRs and increments the database app patch version. PostgreSQL major upgrades remain manual. CI checks the matching upstream versions, source references, upstream LICENSE and NOTICE, app version increments when a base image changes, shell syntax and native amd64/aarch64 Docker builds.
 
-Install the [Renovate GitHub App](https://github.com/apps/renovate) for this repository. Before enabling automatic patch updates, configure a GitHub branch ruleset for main requiring the **CI / validation** check (GitHub may display the check as **validation**), requiring pull requests and up-to-date branches, without a mandatory human approval or bot bypass. Disable force pushes and deletion. Enable repository auto-merge if desired. After the CI workflow has run successfully and the ruleset is active, set the last package rule's automerge to true; Renovate will manage merging after tests pass. Minor and major updates remain manual. Verify the first generated Renovate PR before enabling automatic merging; native bumpVersions is experimental. CI does not exercise actual HAOS ingress, vehicle authentication or database migrations.
+Install the [Renovate GitHub App](https://github.com/apps/renovate) for this repository. Before enabling automatic patch updates, configure a GitHub branch ruleset for main requiring the **CI / validation** check (GitHub may display the check as **validation**), requiring pull requests and up-to-date branches, without a mandatory human approval or bot bypass. Disable force pushes and deletion. Enable repository auto-merge if desired. After the CI workflow has run successfully and the ruleset is active, set automerge to true in the TeslaMate patch-release rule and the PostgreSQL 18 minor-release rule as desired; Renovate will manage merging after tests pass. Minor and major updates remain manual. Verify the first generated Renovate PR before enabling automatic merging; native bumpVersions is experimental. CI does not exercise actual HAOS ingress, vehicle authentication or database migrations.
 
 ## Upstream attribution and support
 
