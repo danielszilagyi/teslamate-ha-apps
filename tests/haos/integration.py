@@ -1,0 +1,292 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Run the actual HAOS/Supervisor stack in a disposable KVM guest."""
+import contextlib
+import functools
+import http.server
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shlex
+import subprocess
+import tempfile
+import threading
+import time
+from urllib.parse import urljoin
+
+import pexpect
+import requests
+import websocket
+
+ROOT = Path(__file__).resolve().parents[2]
+LOGS = ROOT / "haos-logs"
+BASE = "http://127.0.0.1:8123"
+WS = "ws://127.0.0.1:8123/api/websocket"
+SLUGS = ["core_mosquitto", "local_vehicle_logger_postgres",
+         "local_vehicle_logger", "local_vehicle_logger_grafana"]
+PASSWORD = secrets.token_hex(24)
+KEY = secrets.token_hex(32)
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def wait_for(label, fn, seconds=300, interval=5):
+    deadline = time.monotonic() + seconds
+    last = None
+    while time.monotonic() < deadline:
+        try:
+            result = fn()
+            if result:
+                return result
+        except (requests.RequestException, RuntimeError, ValueError,
+                websocket.WebSocketException, OSError) as exc:
+            last = exc
+        time.sleep(interval)
+    raise RuntimeError(f"Timed out: {label} ({type(last).__name__ if last else 'not ready'})")
+
+
+def download_image(directory):
+    # GitHub's latest endpoint excludes prereleases and drafts.
+    response = requests.get(
+        "https://api.github.com/repos/home-assistant/operating-system/releases/latest",
+        timeout=30,
+    )
+    response.raise_for_status()
+    release = response.json()
+    version = release["tag_name"]
+    asset = next(a for a in release["assets"]
+                 if a["name"] == f"haos_ova-{version}.qcow2.xz")
+    print(f"Testing HAOS {version}", flush=True)
+    compressed = directory / "haos.qcow2.xz"
+    subprocess.run(["curl", "--fail", "--location", "--retry", "3",
+                    "--output", str(compressed), asset["browser_download_url"]], check=True)
+    disk = directory / "haos.qcow2"
+    with disk.open("wb") as out:
+        subprocess.run(["xz", "-dc", str(compressed)], stdout=out, check=True)
+    compressed.unlink()
+    # Sparse growth; HAOS expands its data partition during first boot.
+    subprocess.run(["qemu-img", "resize", str(disk), "48G"], check=True)
+    return disk
+
+
+def vm_shell(child, command, timeout=300):
+    # Split the marker in the shell input so the echoed command cannot match it.
+    marker = secrets.token_hex(8)
+    child.sendline(command + f"; rc=$?; printf '\\n%s%s:%s\\n' '__CI_' '{marker}' \"$rc\"")
+    child.expect(re.compile(r"__CI_" + marker + r":(\d+)\r?\n"), timeout=timeout)
+    output = child.before
+    rc = int(child.match.group(1))
+    require(rc == 0, f"Guest command failed ({rc}): {command}")
+    return output
+
+
+def boot(disk):
+    # Upstream HAOS test workflow uses the same OVMF firmware and KVM.
+    firmware = next((p for p in ("/usr/share/ovmf/OVMF.fd",
+                                 "/usr/share/OVMF/OVMF_CODE_4M.fd",
+                                 "/usr/share/OVMF/OVMF_CODE.fd")
+                     if Path(p).exists()), None)
+    require(firmware, "OVMF firmware unavailable")
+    return pexpect.spawn("qemu-system-x86_64", [
+        "-machine", "pc", "-accel", "kvm", "-cpu", "host",
+        "-smp", "2", "-m", "6144", "-bios", firmware,
+        "-drive", f"file={disk},format=qcow2,if=virtio",
+        "-netdev", "user,id=net0,hostfwd=tcp:127.0.0.1:8123-:8123,"
+                   "hostfwd=tcp:127.0.0.1:4000-:4000,hostfwd=tcp:127.0.0.1:3000-:3000",
+        "-device", "virtio-net-pci,netdev=net0",
+        "-display", "none", "-serial", "stdio", "-monitor", "none",
+        "-no-reboot",
+    ], encoding="utf-8", codec_errors="replace", timeout=600)
+
+
+def authenticate():
+    # A fresh HAOS instance exposes the supported onboarding flow.
+    client = BASE + "/"
+    result = requests.post(BASE + "/api/onboarding/users", json={
+        "name": "CI Administrator", "username": "ci", "password": PASSWORD,
+        "client_id": client, "language": "en",
+    }, timeout=30)
+    result.raise_for_status()
+    token = requests.post(BASE + "/auth/token", data={
+        "grant_type": "authorization_code", "code": result.json()["auth_code"],
+        "client_id": client,
+    }, timeout=30)
+    token.raise_for_status()
+    return token.json()["access_token"]
+
+
+class HA:
+    def __init__(self, token):
+        self.token = token
+        self.counter = 0
+
+    def call(self, kind, timeout=60, **fields):
+        # A fresh socket per command is resilient to Supervisor reconnects.
+        with contextlib.closing(websocket.create_connection(WS, timeout=timeout)) as sock:
+            require(json.loads(sock.recv())["type"] == "auth_required", "Unexpected WS greeting")
+            sock.send(json.dumps({"type": "auth", "access_token": self.token}))
+            require(json.loads(sock.recv())["type"] == "auth_ok", "HA WS authentication failed")
+            self.counter += 1
+            sock.send(json.dumps({"id": self.counter, "type": kind, **fields}))
+            while True:
+                result = json.loads(sock.recv())
+                if result.get("id") != self.counter:
+                    continue
+                require(result.get("success"), f"{kind} {fields.get('endpoint', '')}: "
+                        f"{result.get('error', {}).get('message', 'failed')}")
+                return result.get("result")
+
+    def api(self, path, method="get", data=None, timeout=60):
+        fields = {"endpoint": path, "method": method, "timeout": timeout}
+        if data is not None:
+            fields["data"] = data
+        return self.call("supervisor/api", timeout=timeout + 30, **fields)
+
+    def info(self, slug):
+        return self.api(f"/addons/{slug}/info")
+
+    def action(self, slug, action, data=None, timeout=600):
+        print(f"{action}: {slug}", flush=True)
+        return self.api(f"/addons/{slug}/{action}", "post", data, timeout)
+
+    def configure(self, slug, options, port=None):
+        # Retain defaults for options not explicitly overridden.
+        values = {**self.info(slug)["options"], **options}
+        payload = {"options": values}
+        if port:
+            payload["network"] = {f"{port}/tcp": port}
+        self.action(slug, "options", payload, timeout=60)
+
+    def ingress(self, slug, suffix=""):
+        info = self.info(slug)
+        path = info["ingress_entry"]
+        require(re.fullmatch(r"/api/hassio_ingress/[A-Za-z0-9_-]+", path),
+                "Unexpected Supervisor ingress path")
+        session = self.call("supervisor/ingress/session", slug=slug)["session"]
+        client = requests.Session()
+        client.cookies.set("ingress_session", session)
+        response = client.get(BASE + path + "/" + suffix, timeout=30, allow_redirects=True)
+        require(response.status_code == 200, f"Ingress {slug}: HTTP {response.status_code}")
+        require(response.url.startswith(BASE + path + "/"), f"Ingress {slug} escaped prefix")
+        return response
+
+    def state(self, slug, expected):
+        return self.info(slug)["state"] == expected
+
+
+def ready_http(url, expected, **kwargs):
+    response = requests.get(url, timeout=15, **kwargs)
+    return response.status_code == 200 and expected.lower() in response.text.lower()
+
+
+def test_apps(ha):
+    supervisor = ha.api("/supervisor/info")
+    require(supervisor["version"] == supervisor["version_latest"],
+            "Supervisor is not on the latest stable version")
+    print(f"Supervisor {supervisor['version']}", flush=True)
+    ha.api("/store/reload", "post", timeout=120)
+    for slug in SLUGS:
+        ha.action(slug, "install", timeout=900)
+
+    mqtt, db, logger, grafana = SLUGS
+    ha.action(mqtt, "start")
+    wait_for("Mosquitto started", lambda: ha.state(mqtt, "started"))
+    ha.configure(db, {"database_password": PASSWORD})
+    ha.action(db, "start")
+    wait_for("PostgreSQL started", lambda: ha.state(db, "started"))
+    hostname = ha.info(db)["hostname"]
+    require(hostname, "Supervisor did not report database hostname")
+
+    ha.configure(logger, {"database_host": hostname, "database_password": PASSWORD,
+                          "encryption_key": KEY, "mqtt_enabled": True,
+                          "mqtt_mode": "supervisor"}, port=4000)
+    ha.action(logger, "start")
+    wait_for("TeslaMate HTTP", lambda: ready_http("http://127.0.0.1:4000/", "TeslaMate"),
+             seconds=420)
+
+    ha.configure(grafana, {"database_host": hostname, "database_password": PASSWORD,
+                           "admin_password": PASSWORD}, port=3000)
+    ha.action(grafana, "start")
+    wait_for("Grafana HTTP", lambda: ready_http("http://127.0.0.1:3000/login", "Grafana"),
+             seconds=420)
+
+    # Real authenticated Core/Supervisor ingress, no direct backend shortcuts.
+    for slug, expected in ((logger, "teslamate"), (grafana, "grafana")):
+        response = wait_for(f"{slug} ingress",
+                            lambda: ha.ingress(slug), seconds=180)
+        require(expected in response.text.lower(), f"Unexpected {slug} ingress page")
+        print(f"{slug}: authenticated ingress works", flush=True)
+
+    # Verify Grafana direct API works with its own configured administrator.
+    health = requests.get("http://127.0.0.1:3000/api/health", timeout=20)
+    health.raise_for_status()
+    require(health.json().get("database") == "ok", "Grafana database health failed")
+    for slug in reversed(SLUGS):
+        ha.action(slug, "stop")
+        wait_for(f"{slug} stopped", lambda: ha.state(slug, "stopped"))
+    print("HAOS integration passed", flush=True)
+
+
+def diagnostics(child):
+    if not child.isalive():
+        return
+    for name in ("hassio_supervisor", "homeassistant",
+                 *("addon_" + slug for slug in SLUGS)):
+        try:
+            output = vm_shell(child, f"docker logs --tail 200 {shlex.quote(name)} 2>&1 || true",
+                              timeout=20)
+            # Disposable credentials should not appear in uploaded artifacts.
+            output = output.replace(PASSWORD, "[redacted]").replace(KEY, "[redacted]")
+            output = re.sub(r"/api/hassio_ingress/[A-Za-z0-9_-]+",
+                            "/api/hassio_ingress/[redacted]", output)
+            (LOGS / f"{name}.log").write_text(output)
+        except Exception:
+            pass
+
+
+def main():
+    LOGS.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="haos-ci-") as temp:
+        directory = Path(temp)
+        disk = download_image(directory)
+        # Git archive includes exactly the PR merge revision checked out by CI.
+        archive = directory / "apps.tar"
+        with archive.open("wb") as out:
+            subprocess.run(["git", "archive", "HEAD", "teslamate", "grafana", "postgres"],
+                           cwd=ROOT, stdout=out, check=True)
+        handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=directory)
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        child = boot(disk)
+        try:
+            child.expect(r"homeassistant login:", timeout=600)
+            child.sendline("root")
+            child.expect(r"# ", timeout=120)
+            vm_shell(child, "mkdir -p /mnt/data/supervisor/addons/local && "
+                     f"curl -fsS http://10.0.2.2:{server.server_port}/apps.tar -o /tmp/apps.tar && "
+                     "tar -xf /tmp/apps.tar -C /mnt/data/supervisor/addons/local && rm /tmp/apps.tar")
+            wait_for("Home Assistant onboarding",
+                     lambda: requests.get(BASE + "/api/onboarding", timeout=10).status_code == 200,
+                     seconds=1200)
+            ha = HA(authenticate())
+            wait_for("Supervisor API ready", lambda: ha.api("/supervisor/info"), seconds=300)
+            # Fresh HAOS may ship an older Supervisor; use stable channel only.
+            info = ha.api("/supervisor/info")
+            if info["version"] != info["version_latest"]:
+                vm_shell(child, "ha supervisor update --no-progress", timeout=600)
+                wait_for("stable Supervisor update",
+                         lambda: (lambda x: x["version"] == x["version_latest"])(
+                             ha.api("/supervisor/info")), seconds=600)
+            test_apps(ha)
+        finally:
+            diagnostics(child)
+            child.close(force=True)
+            server.shutdown()
+
+
+if __name__ == "__main__":
+    main()
