@@ -276,8 +276,12 @@ def test_apps(ha):
     print(f"Supervisor {supervisor['version']}", flush=True)
     with progress("Reloading Supervisor app store"):
         ha.api("/store/reload", "post", timeout=120)
+    # The unversioned Supervisor API uses the legacy v1 response format,
+    # even on releases where the app storage directory is named apps/local.
     store = ha.api("/store")
-    available = {app["slug"] for app in store["apps"]}
+    require(isinstance(store.get("addons"), list),
+            "Unexpected v1 Supervisor store response; keys: " + ", ".join(sorted(store)))
+    available = {app["slug"] for app in store["addons"]}
     log("Local store apps: " + ", ".join(sorted(slug for slug in available
                                                  if slug.startswith("local_"))))
     require(set(SLUGS) <= available,
