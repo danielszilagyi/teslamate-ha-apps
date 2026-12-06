@@ -112,5 +112,5 @@
     }
   ],
   "platformAutomerge": false,
-  "rebaseWhen": "behind-base"
+  "rebaseWhen": "behind-base-branch"
 }
