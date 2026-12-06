@@ -34,17 +34,63 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
-def wait_for(label, fn, seconds=300, interval=5):
-    deadline = time.monotonic() + seconds
+STARTED = time.monotonic()
+
+
+def log(message):
+    elapsed = int(time.monotonic() - STARTED)
+    print(f"[+{elapsed // 60:02d}:{elapsed % 60:02d}] {message}", flush=True)
+
+
+@contextlib.contextmanager
+def progress(label):
+    """Report long blocking operations without sharing the guest console."""
+    started = time.monotonic()
+    stop = threading.Event()
+
+    def heartbeat():
+        while not stop.wait(30):
+            log(f"{label}: still running ({int(time.monotonic() - started)}s)")
+
+    log(f"{label}: starting")
+    worker = threading.Thread(target=heartbeat, daemon=True)
+    worker.start()
+    try:
+        yield
+    except BaseException:
+        log(f"{label}: failed after {int(time.monotonic() - started)}s")
+        raise
+    else:
+        log(f"{label}: completed in {int(time.monotonic() - started)}s")
+    finally:
+        stop.set()
+        worker.join()
+
+
+def wait_for(label, fn, seconds=300, interval=5, status=None):
+    started = time.monotonic()
+    deadline = started + seconds
+    next_report = started + 30
+    log(f"Waiting for {label} (timeout {seconds}s)")
     last = None
     while time.monotonic() < deadline:
         try:
             result = fn()
             if result:
+                log(f"{label}: ready after {int(time.monotonic() - started)}s")
                 return result
+            last = None
         except (requests.RequestException, RuntimeError, ValueError,
                 websocket.WebSocketException, OSError) as exc:
             last = exc
+        now = time.monotonic()
+        if now >= next_report:
+            # Avoid logging exception URLs, which can contain ingress identifiers.
+            detail = type(last).__name__ if last else "not ready"
+            log(f"{label}: waiting {int(now - started)}s/{seconds}s ({detail})")
+            if status:
+                status()
+            next_report = time.monotonic() + 30
         time.sleep(interval)
     raise RuntimeError(f"Timed out: {label} ({type(last).__name__ if last else 'not ready'})")
 
@@ -107,7 +153,9 @@ def boot(disk):
         "-netdev", "user,id=net0,hostfwd=tcp:127.0.0.1:8123-:8123,"
                    "hostfwd=tcp:127.0.0.1:4000-:4000,hostfwd=tcp:127.0.0.1:3000-:3000",
         "-device", "virtio-net-pci,netdev=net0",
-        "-display", "none", "-serial", "stdio", "-monitor", "none",
+        "-display", "none", "-chardev",
+        f"stdio,id=serial0,signal=off,logfile={disk.parent / 'serial.raw.log'}",
+        "-serial", "chardev:serial0", "-monitor", "none",
         "-no-reboot",
     ], encoding="utf-8", codec_errors="replace", timeout=600)
 
@@ -159,8 +207,8 @@ class HA:
         return self.api(f"/addons/{slug}/info")
 
     def action(self, slug, action, data=None, timeout=600):
-        print(f"{action}: {slug}", flush=True)
-        return self.api(f"/addons/{slug}/{action}", "post", data, timeout)
+        with progress(f"{action}: {slug}"):
+            return self.api(f"/addons/{slug}/{action}", "post", data, timeout)
 
     def configure(self, slug, options, port=None):
         # Retain defaults for options not explicitly overridden.
@@ -197,7 +245,8 @@ def test_apps(ha):
     require(supervisor["version"] == supervisor["version_latest"],
             "Supervisor is not on the latest stable version")
     print(f"Supervisor {supervisor['version']}", flush=True)
-    ha.api("/store/reload", "post", timeout=120)
+    with progress("Reloading Supervisor app store"):
+        ha.api("/store/reload", "post", timeout=120)
     for slug in SLUGS:
         ha.action(slug, "install", timeout=900)
 
@@ -240,6 +289,25 @@ def test_apps(ha):
     print("HAOS integration passed", flush=True)
 
 
+def guest_status(child):
+    """Read only container names/status and disk usage, not secrets or logs."""
+    if not child.isalive():
+        log("QEMU process is no longer running")
+        return
+    try:
+        output = vm_shell(child, "docker ps -a --format '{{.Names}}: {{.Status}}'; "
+                          "df -h /mnt/data", timeout=15)
+        log("Guest status:\n" + output.strip())
+    except (RuntimeError, pexpect.ExceptionPexpect, OSError):
+        log("Guest status unavailable")
+
+
+def redact(output):
+    output = output.replace(PASSWORD, "[redacted]").replace(KEY, "[redacted]")
+    return re.sub(r"/api/hassio_ingress/[A-Za-z0-9_-]+",
+                  "/api/hassio_ingress/[redacted]", output)
+
+
 def diagnostics(child):
     if not child.isalive():
         return
@@ -249,10 +317,7 @@ def diagnostics(child):
             output = vm_shell(child, f"docker logs --tail 200 {shlex.quote(name)} 2>&1 || true",
                               timeout=20)
             # Disposable credentials should not appear in uploaded artifacts.
-            output = output.replace(PASSWORD, "[redacted]").replace(KEY, "[redacted]")
-            output = re.sub(r"/api/hassio_ingress/[A-Za-z0-9_-]+",
-                            "/api/hassio_ingress/[redacted]", output)
-            (LOGS / f"{name}.log").write_text(output)
+            (LOGS / f"{name}.log").write_text(redact(output))
         except Exception:
             pass
 
@@ -261,7 +326,8 @@ def main():
     LOGS.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="haos-ci-") as temp:
         directory = Path(temp)
-        disk = download_image(directory)
+        with progress("Download and prepare stable HAOS disk"):
+            disk = download_image(directory)
         # Git archive includes exactly the PR merge revision checked out by CI.
         archive = directory / "apps.tar"
         with archive.open("wb") as out:
@@ -270,31 +336,44 @@ def main():
         handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=directory)
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
         threading.Thread(target=server.serve_forever, daemon=True).start()
+        log("Starting QEMU/KVM")
         child = boot(disk)
         try:
-            child.expect(r"homeassistant login:", timeout=600)
-            child.sendline("root")
-            child.expect(r"# ", timeout=120)
+            with progress("Waiting for HAOS serial login"):
+                child.expect(r"homeassistant login:", timeout=600)
+                child.sendline("root")
+                child.expect(r"# ", timeout=120)
+            log("Copying checked-out apps to HAOS local store")
             vm_shell(child, "mkdir -p /mnt/data/supervisor/addons/local && "
                      f"curl -fsS http://10.0.2.2:{server.server_port}/apps.tar -o /tmp/apps.tar && "
                      "tar -xf /tmp/apps.tar -C /mnt/data/supervisor/addons/local && rm /tmp/apps.tar")
             wait_for("Home Assistant onboarding",
                      lambda: requests.get(BASE + "/api/onboarding", timeout=10).status_code == 200,
-                     seconds=1200)
-            ha = HA(authenticate())
+                     seconds=1200, status=lambda: guest_status(child))
+            with progress("Onboarding disposable HA administrator"):
+                ha = HA(authenticate())
             wait_for("Supervisor API ready", lambda: ha.api("/supervisor/info"), seconds=300)
             # Fresh HAOS may ship an older Supervisor; use stable channel only.
             info = ha.api("/supervisor/info")
             if info["version"] != info["version_latest"]:
-                vm_shell(child, "ha supervisor update --no-progress", timeout=600)
+                with progress("Updating Supervisor to stable release"):
+                    vm_shell(child, "ha supervisor update --no-progress", timeout=600)
                 wait_for("stable Supervisor update",
                          lambda: (lambda x: x["version"] == x["version_latest"])(
                              ha.api("/supervisor/info")), seconds=600)
             test_apps(ha)
         finally:
-            diagnostics(child)
-            child.close(force=True)
-            server.shutdown()
+            log("Collecting guest diagnostics")
+            try:
+                diagnostics(child)
+            finally:
+                child.close(force=True)
+                server.shutdown()
+                serial = directory / "serial.raw.log"
+                if serial.exists():
+                    (LOGS / "qemu-serial.log").write_text(
+                        redact(serial.read_text(errors="replace")))
+            log("QEMU stopped; diagnostics collected")
 
 
 if __name__ == "__main__":
