@@ -50,14 +50,18 @@ def wait_for(label, fn, seconds=300, interval=5):
 
 
 def download_image(directory):
-    # GitHub's latest endpoint excludes prereleases and drafts.
+    # Stable HAOS versions are board-specific; the newest GitHub release
+    # may not include an OVA image. Use Home Assistant's official metadata.
     response = requests.get(
-        "https://api.github.com/repos/home-assistant/operating-system/releases/latest",
+        "https://version.home-assistant.io/stable.json",
         timeout=30,
     )
     response.raise_for_status()
-    release = response.json()
-    version = release["tag_name"]
+    metadata = response.json()
+    require(metadata.get("channel") == "stable", "Expected stable HA release metadata")
+    version = metadata.get("hassos", {}).get("ova")
+    require(isinstance(version, str) and re.fullmatch(r"\d+\.\d+(?:\.\d+)?", version),
+            "Missing or invalid stable HAOS OVA version")
     # Use the artifact service used by upstream HAOS integration tests.
     # GitHub release assets do not necessarily include the OVA image.
     filename = f"haos_ova-{version}.qcow2.xz"
