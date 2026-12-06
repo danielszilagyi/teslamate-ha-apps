@@ -1,0 +1,116 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended"
+  ],
+  "enabledManagers": [
+    "dockerfile"
+  ],
+  "automerge": false,
+  "pinDigests": false,
+  "packageRules": [
+    {
+      "description": "Update both upstream TeslaMate images together and increment independent HA app versions",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "matchPackageNames": [
+        "teslamate/teslamate",
+        "teslamate/grafana"
+      ],
+      "matchFileNames": [
+        "teslamate/Dockerfile",
+        "grafana/Dockerfile"
+      ],
+      "allowedVersions": "/^\\d+\\.\\d+\\.\\d+$/",
+      "groupName": "TeslaMate upstream images",
+      "minimumGroupSize": 2,
+      "separateMajorMinor": false,
+      "bumpVersions": [
+        {
+          "name": "Bump Vehicle Logger app version",
+          "filePatterns": [
+            "teslamate/config.yaml"
+          ],
+          "matchStrings": [
+            "(?:^|\\n)version: \"(?<version>\\d+\\.\\d+\\.\\d+)\""
+          ],
+          "bumpType": "patch"
+        },
+        {
+          "name": "Bump Vehicle Logger Dashboards app version",
+          "filePatterns": [
+            "grafana/config.yaml"
+          ],
+          "matchStrings": [
+            "(?:^|\\n)version: \"(?<version>\\d+\\.\\d+\\.\\d+)\""
+          ],
+          "bumpType": "patch"
+        },
+        {
+          "name": "Sync upstream source references",
+          "filePatterns": [
+            "SOURCES.md"
+          ],
+          "matchStrings": [
+            "\\| teslamate/teslamate:(?<version>\\d+\\.\\d+\\.\\d+) \\|",
+            "\\| teslamate/grafana:(?<version>\\d+\\.\\d+\\.\\d+) \\|",
+            "\\| teslamate/teslamate:[^\\s]+ \\| https://github.com/teslamate-org/teslamate/tree/v(?<version>\\d+\\.\\d+\\.\\d+)",
+            "\\| teslamate/grafana:[^\\s]+ \\| https://github.com/teslamate-org/teslamate/tree/v(?<version>\\d+\\.\\d+\\.\\d+)",
+            "releases/tag/v(?<version>\\d+\\.\\d+\\.\\d+)",
+            "blob/v(?<version>\\d+\\.\\d+\\.\\d+)/LICENSE",
+            "blob/v(?<version>\\d+\\.\\d+\\.\\d+)/NOTICE",
+            "blob/v(?<version>\\d+\\.\\d+\\.\\d+)/TRADEMARK\\.md",
+            "pinned to release (?<version>\\d+\\.\\d+\\.\\d+)",
+            "for image in teslamate/teslamate:(?<version>\\d+\\.\\d+\\.\\d+)",
+            "for image in teslamate/teslamate:[^\\s]+ teslamate/grafana:(?<version>\\d+\\.\\d+\\.\\d+)"
+          ],
+          "bumpType": "sync"
+        },
+        {
+          "name": "Sync README upstream release",
+          "filePatterns": [
+            "README.md"
+          ],
+          "matchStrings": [
+            "pinned to upstream release `(?<version>\\d+\\.\\d+\\.\\d+)`"
+          ],
+          "bumpType": "sync"
+        }
+      ],
+      "prBodyNotes": [
+        "Confirm both Dockerfiles use the same release; check both HA app version increments and SOURCES.md links.",
+        "CI verifies upstream NOTICE and LICENSE against the pinned release. Add changelog entries if appropriate and review release notes before manually merging minor or major releases."
+      ]
+    },
+    {
+      "description": "PostgreSQL major upgrades require a planned data migration; keep the rolling major tag under manual control",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "matchPackageNames": [
+        "postgres"
+      ],
+      "matchFileNames": [
+        "postgres/Dockerfile"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Allow routine patch releases after required CI is configured",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "matchPackageNames": [
+        "teslamate/teslamate",
+        "teslamate/grafana"
+      ],
+      "matchUpdateTypes": [
+        "patch"
+      ],
+      "automerge": false
+    }
+  ],
+  "platformAutomerge": false,
+  "rebaseWhen": "behind-base"
+}

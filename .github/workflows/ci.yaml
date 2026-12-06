@@ -1,0 +1,58 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  checks:
+    name: packaging checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check shell syntax
+        run: |
+          for app in teslamate grafana postgres; do
+            sh -n "$app/run.sh"
+          done
+      - name: Validate Renovate configuration
+        run: |
+          docker run --rm -v "$PWD/renovate.json:/usr/src/app/renovate.json:ro" --entrypoint renovate-config-validator renovate/renovate:slim /usr/src/app/renovate.json
+      - name: Validate versions and source references
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 .github/scripts/validate.py
+  build:
+    name: build (${{ matrix.app }}, ${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [teslamate, grafana, postgres]
+        arch: [amd64, arm64]
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build image
+        run: docker build --pull --tag ha-app:ci "${{ matrix.app }}"
+  validation:
+    name: validation
+    if: always()
+    needs: [checks, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all checks
+        env:
+          CHECKS: ${{ needs.checks.result }}
+          BUILD: ${{ needs.build.result }}
+        run: test "$CHECKS" = success && test "$BUILD" = success
