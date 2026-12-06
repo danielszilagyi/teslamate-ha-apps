@@ -22,6 +22,8 @@ import websocket
 ROOT = Path(__file__).resolve().parents[2]
 LOGS = ROOT / "haos-logs"
 GUEST_IP = "10.0.2.15"
+# Fresh Supervisor-managed Core uses port 80; 8123 is a temporary onboarding redirect.
+GUEST_CORE_PORT = 80
 BASE = "http://127.0.0.1:8123"
 WS = "ws://127.0.0.1:8123/api/websocket"
 SLUGS = ["core_mosquitto", "local_vehicle_logger_postgres",
@@ -176,7 +178,7 @@ def boot(disk):
         "-smp", str(cpus), "-m", str(ram), "-bios", firmware,
         "-drive", f"file={disk},format=qcow2,if=virtio",
         "-netdev", f"user,id=net0,net=10.0.2.0/24,dhcpstart={GUEST_IP},"
-                   f"hostfwd=tcp:127.0.0.1:8123-{GUEST_IP}:8123,"
+                   f"hostfwd=tcp:127.0.0.1:8123-{GUEST_IP}:{GUEST_CORE_PORT},"
                    f"hostfwd=tcp:127.0.0.1:4000-{GUEST_IP}:4000,"
                    f"hostfwd=tcp:127.0.0.1:3000-{GUEST_IP}:3000",
         "-device", "virtio-net-pci,netdev=net0",
@@ -320,7 +322,8 @@ def onboarding_ready():
     # Ignore host HTTP proxy settings for loopback requests.
     with requests.Session() as session:
         session.trust_env = False
-        return session.get(BASE + "/api/onboarding", timeout=5).status_code == 200
+        return session.get(BASE + "/api/onboarding", timeout=5,
+                           allow_redirects=False).status_code == 200
 
 
 def network_snapshot(child):
@@ -330,7 +333,7 @@ def network_snapshot(child):
         "for addr in 127.0.0.1 " + GUEST_IP + "; do "
         "printf 'Guest %s onboarding: ' \"$addr\"; "
         "curl --noproxy '*' -sS --max-time 5 -o /dev/null "
-        "-w 'HTTP %{http_code}\\n' \"http://$addr:8123/api/onboarding\" || true; "
+        f"-w 'HTTP %{{http_code}}\\n' \"http://$addr:{GUEST_CORE_PORT}/api/onboarding\" || true; "
         "done"
     )
     output = vm_shell(child, command, timeout=25)
