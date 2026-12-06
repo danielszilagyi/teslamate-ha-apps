@@ -1,4 +1,4 @@
-FROM teslamate/teslamate:latest
+FROM teslamate/teslamate:4.5.0
 USER root
 # The upstream TeslaMate image is Debian-based.
 RUN apt-get update \

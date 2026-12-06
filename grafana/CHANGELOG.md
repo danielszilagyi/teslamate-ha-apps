@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.5
+- Pin the upstream Grafana dashboard image to TeslaMate release 4.5.0.
+- Simplify package installation and privilege switching for the upstream Alpine image.
+
+## 0.1.4
+- Handle intentional shutdown signals with a successful exit status so Supervisor does not report a normal stop as an error.
+- Wait for Grafana and Nginx to exit during cleanup; retain failure status for unexpected process exits.
+
 ## 0.1.3
 - Fix session cookie path rewriting for direct access and ingress, including paths without a trailing slash.
 - Add startup diagnostics and explicit errors for missing required configuration.
