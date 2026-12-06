@@ -210,9 +210,9 @@ class HA:
         self.token = token
         self.counter = 0
 
-    def call(self, kind, timeout=60, **fields):
+    def call(self, kind, socket_timeout=60, **fields):
         # A fresh socket per command is resilient to Supervisor reconnects.
-        with contextlib.closing(websocket.create_connection(WS, timeout=timeout)) as sock:
+        with contextlib.closing(websocket.create_connection(WS, timeout=socket_timeout)) as sock:
             require(json.loads(sock.recv())["type"] == "auth_required", "Unexpected WS greeting")
             sock.send(json.dumps({"type": "auth", "access_token": self.token}))
             require(json.loads(sock.recv())["type"] == "auth_ok", "HA WS authentication failed")
@@ -230,7 +230,7 @@ class HA:
         fields = {"endpoint": path, "method": method, "timeout": timeout}
         if data is not None:
             fields["data"] = data
-        return self.call("supervisor/api", timeout=timeout + 30, **fields)
+        return self.call("supervisor/api", socket_timeout=timeout + 30, **fields)
 
     def info(self, slug):
         return self.api(f"/addons/{slug}/info")
