@@ -28,6 +28,8 @@ BASE = "http://127.0.0.1:8123"
 WS = "ws://127.0.0.1:8123/api/websocket"
 SLUGS = ["core_mosquitto", "local_vehicle_logger_postgres",
          "local_vehicle_logger", "local_vehicle_logger_grafana"]
+APP_NAMES = dict(zip(SLUGS, ("Mosquitto", "PostgreSQL", "Vehicle Logger",
+                              "Vehicle Logger Dashboards")))
 PASSWORD = secrets.token_hex(24)
 KEY = secrets.token_hex(32)
 
@@ -55,7 +57,7 @@ def progress(label):
         while not stop.wait(30):
             log(f"{label}: still running ({int(time.monotonic() - started)}s)")
 
-    log(f"{label}: starting")
+    log(label)
     worker = threading.Thread(target=heartbeat, daemon=True)
     worker.start()
     try:
@@ -236,7 +238,9 @@ class HA:
         return self.api(f"/addons/{slug}/info")
 
     def action(self, slug, action, data=None, timeout=600):
-        with progress(f"{action}: {slug}"):
+        verb = {"install": "Installing", "start": "Starting",
+                "stop": "Stopping", "options": "Configuring"}[action]
+        with progress(f"{verb} {APP_NAMES.get(slug, slug)}"):
             return self.api(f"/addons/{slug}/{action}", "post", data, timeout)
 
     def configure(self, slug, options, port=None):
@@ -286,18 +290,18 @@ def test_apps(ha):
                                                  if slug.startswith("local_"))))
     require(set(SLUGS) <= available,
             "Missing apps from Supervisor store: " + ", ".join(sorted(set(SLUGS) - available)))
-    for slug in SLUGS:
-        ha.action(slug, "install", timeout=900)
-
     mqtt, db, logger, grafana = SLUGS
+    ha.action(mqtt, "install", timeout=900)
     ha.action(mqtt, "start")
     wait_for("Mosquitto started", lambda: ha.state(mqtt, "started"))
+    ha.action(db, "install", timeout=900)
     ha.configure(db, {"database_password": PASSWORD})
     ha.action(db, "start")
     wait_for("PostgreSQL started", lambda: ha.state(db, "started"))
     hostname = ha.info(db)["hostname"]
     require(hostname, "Supervisor did not report database hostname")
 
+    ha.action(logger, "install", timeout=900)
     ha.configure(logger, {"database_host": hostname, "database_password": PASSWORD,
                           "encryption_key": KEY, "mqtt_enabled": True,
                           "mqtt_mode": "supervisor"}, port=4000)
@@ -305,6 +309,7 @@ def test_apps(ha):
     wait_for("TeslaMate HTTP", lambda: ready_http("http://127.0.0.1:4000/", "TeslaMate"),
              seconds=420)
 
+    ha.action(grafana, "install", timeout=900)
     ha.configure(grafana, {"database_host": hostname, "database_password": PASSWORD,
                            "admin_password": PASSWORD}, port=3000)
     ha.action(grafana, "start")
@@ -324,7 +329,7 @@ def test_apps(ha):
     require(health.json().get("database") == "ok", "Grafana database health failed")
     for slug in reversed(SLUGS):
         ha.action(slug, "stop")
-        wait_for(f"{slug} stopped", lambda: ha.state(slug, "stopped"))
+        wait_for(f"{APP_NAMES[slug]} stopped", lambda: ha.state(slug, "stopped"))
     print("HAOS integration passed", flush=True)
 
 
@@ -336,10 +341,11 @@ def onboarding_ready():
                            allow_redirects=False).status_code == 200
 
 
-def network_snapshot(child):
-    command = (
-        "ip -4 addr show; ip -4 route; ss -lnt; "
-        "docker ps -a --format '{{.Names}}: {{.Image}} {{.Status}}'; "
+def network_snapshot(child, detailed=False):
+    prefix = ("ip -4 addr show; ip -4 route; ss -lnt; "
+              "docker ps -a --format '{{.Names}}: {{.Image}} {{.Status}}'; "
+              "df -h /mnt/data; ") if detailed else ""
+    command = prefix + (
         "for addr in 127.0.0.1 " + GUEST_IP + "; do "
         "printf 'Guest %s onboarding: ' \"$addr\"; "
         "curl --noproxy '*' -sS --max-time 5 -o /dev/null "
@@ -347,18 +353,26 @@ def network_snapshot(child):
         "done"
     )
     output = vm_shell(child, command, timeout=25)
-    log("Guest network:\n" + output.strip())
+    args = ["curl", "--noproxy", "*", "-sS"]
+    if detailed:
+        args.append("-v")
     result = subprocess.run(
-        ["curl", "--noproxy", "*", "-sS", "-v", "--max-time", "5",
+        args + ["--max-time", "5",
          "-o", "/dev/null", "-w", "HTTP %{http_code}\n",
          BASE + "/api/onboarding"], capture_output=True, text=True,
     )
     host_output = result.stderr + result.stdout
-    log("Runner HTTP probe:\n" + host_output.strip())
     with (LOGS / "network.log").open("a") as out:
         out.write(redact(output + "\n" + host_output + "\n"))
     statuses = re.findall(r"Guest (?:127\.0\.0\.1|10\.0\.2\.15) onboarding: HTTP (\d{3})", output)
-    return statuses, result.returncode == 0 and result.stdout.strip() == "HTTP 200"
+    runner = result.stdout.strip() or "unavailable"
+    if detailed:
+        log("Guest network:\n" + redact(output.strip()))
+        log("Runner HTTP probe:\n" + redact(host_output.strip()))
+    else:
+        guest = ", ".join(statuses) or "unavailable"
+        log(f"Onboarding HTTP: guest {guest}; runner {runner}")
+    return statuses, result.returncode == 0 and runner == "HTTP 200"
 
 
 def onboarding_status(child):
@@ -387,32 +401,20 @@ def onboarding_status(child):
     return report
 
 
-def guest_status(child):
-    """Read only container names/status and disk usage, not secrets or logs."""
-    if not child.isalive():
-        log("QEMU process is no longer running")
-        return
-    try:
-        output = vm_shell(child, "docker ps -a --format '{{.Names}}: {{.Status}}'; "
-                          "df -h /mnt/data", timeout=15)
-        log("Guest status:\n" + output.strip())
-    except (RuntimeError, pexpect.ExceptionPexpect, OSError):
-        log("Guest status unavailable")
-
-
 def redact(output):
     output = output.replace(PASSWORD, "[redacted]").replace(KEY, "[redacted]")
     return re.sub(r"/api/hassio_ingress/[A-Za-z0-9_-]+",
                   "/api/hassio_ingress/[redacted]", output)
 
 
-def diagnostics(child):
+def diagnostics(child, failed):
     if not child.isalive():
         return
-    try:
-        network_snapshot(child)
-    except Exception:
-        log("Final network snapshot unavailable")
+    if failed:
+        try:
+            network_snapshot(child, detailed=True)
+        except Exception:
+            log("Final network snapshot unavailable")
     for name in ("hassio_supervisor", "homeassistant",
                  *("addon_" + slug for slug in SLUGS)):
         try:
@@ -446,6 +448,7 @@ def main():
         threading.Thread(target=server.serve_forever, daemon=True).start()
         log("Starting QEMU/KVM")
         child = boot(disk)
+        failed = True
         try:
             with progress("Waiting for HAOS serial login"):
                 child.expect(r"homeassistant login:", timeout=600)
@@ -472,10 +475,11 @@ def main():
                          lambda: (lambda x: x["version"] == x["version_latest"])(
                              ha.api("/supervisor/info")), seconds=600)
             test_apps(ha)
+            failed = False
         finally:
             log("Collecting guest diagnostics")
             try:
-                diagnostics(child)
+                diagnostics(child, failed)
             finally:
                 child.close(force=True)
                 server.shutdown()
