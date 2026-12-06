@@ -31,7 +31,7 @@ The Dockerfiles extend the upstream `teslamate/teslamate` and `teslamate/grafana
 Add this repository to Settings → Apps → App store → Repositories:
 
 ```text
-https://github.com/danielszilagyi/teslamate-ha-apps
+https://github.com/danielszilagyi/vehicle-logger-ha-apps
 ```
 
 1. Install Vehicle Logger Database, set a strong unique database password and start it.
@@ -86,4 +86,4 @@ This is an independently maintained deployment method, not an officially support
 
 This project is an unofficial community tool and is not affiliated with, endorsed by, or supported by the official TeslaMate project.
 
-The application images are modified downstream container builds, not original upstream images. Upstream source: [TeslaMate](https://github.com/teslamate-org/teslamate). The upstream [license](https://github.com/teslamate-org/teslamate/blob/main/LICENSE), [NOTICE](https://github.com/teslamate-org/teslamate/blob/main/NOTICE) and [Trademark Policy](https://github.com/teslamate-org/teslamate/blob/main/TRADEMARK.md) apply as relevant; the upstream NOTICE is also reproduced in this repository. No trademark consent or upstream support is claimed. Report issues with this packaging to [this repository](https://github.com/danielszilagyi/teslamate-ha-apps/issues), not to the upstream maintainers. To obtain upstream support, reproduce the issue using an upstream-supported installation.
+The application images are modified downstream container builds, not original upstream images. Upstream source: [TeslaMate](https://github.com/teslamate-org/teslamate). The upstream [license](https://github.com/teslamate-org/teslamate/blob/main/LICENSE), [NOTICE](https://github.com/teslamate-org/teslamate/blob/main/NOTICE) and [Trademark Policy](https://github.com/teslamate-org/teslamate/blob/main/TRADEMARK.md) apply as relevant; the upstream NOTICE is also reproduced in this repository. No trademark consent or upstream support is claimed. Report issues with this packaging to [this repository](https://github.com/danielszilagyi/vehicle-logger-ha-apps/issues), not to the upstream maintainers. To obtain upstream support, reproduce the issue using an upstream-supported installation.
