@@ -2,6 +2,7 @@
 """Run the actual HAOS/Supervisor stack in a disposable KVM guest."""
 import contextlib
 import functools
+import fcntl
 import http.server
 import json
 import os
@@ -13,7 +14,6 @@ import subprocess
 import tempfile
 import threading
 import time
-from urllib.parse import urljoin
 
 import pexpect
 import requests
@@ -112,27 +112,47 @@ def download_image(directory):
     # GitHub release assets do not necessarily include the OVA image.
     filename = f"haos_ova-{version}.qcow2.xz"
     url = f"https://os-artifacts.home-assistant.io/{version}/{filename}"
-    print(f"Testing HAOS {version}", flush=True)
-    compressed = directory / "haos.qcow2.xz"
-    try:
-        subprocess.run(["curl", "--fail", "--location", "--retry", "3",
-                        "--output", str(compressed), url], check=True)
-    except subprocess.CalledProcessError as exc:
-        raise RuntimeError(f"Unable to download stable HAOS OVA image: {url}") from exc
+    log(f"Testing HAOS {version}")
+    default_cache = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "vehicle-logger-haos"
+    cache = Path(os.environ.get("HAOS_CACHE_DIR", default_cache)).expanduser().resolve()
+    cache.mkdir(parents=True, exist_ok=True)
+    base = cache / f"haos_ova-{version}.qcow2"
+    # Serialize writers; publish only a completely extracted, validated image.
+    with (cache / f"haos_ova-{version}.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not base.exists():
+            log(f"Downloading HAOS {version} into {cache}")
+            with tempfile.TemporaryDirectory(prefix="download-", dir=cache) as staging:
+                compressed = Path(staging) / filename
+                extracted = Path(staging) / "base.qcow2"
+                try:
+                    subprocess.run(["curl", "--fail", "--location", "--retry", "3",
+                                    "--output", str(compressed), url], check=True)
+                except subprocess.CalledProcessError as exc:
+                    raise RuntimeError(f"Unable to download stable HAOS OVA image: {url}") from exc
+                with extracted.open("wb") as out:
+                    subprocess.run(["xz", "-dc", str(compressed)], stdout=out, check=True)
+                subprocess.run(["qemu-img", "check", "-f", "qcow2", str(extracted)], check=True)
+                extracted.replace(base)
+        else:
+            log(f"Using cached HAOS image: {base}")
+    # Each run gets a fresh writable overlay; the cached base is never booted.
     disk = directory / "haos.qcow2"
-    with disk.open("wb") as out:
-        subprocess.run(["xz", "-dc", str(compressed)], stdout=out, check=True)
-    compressed.unlink()
-    # Sparse growth; HAOS expands its data partition during first boot.
-    subprocess.run(["qemu-img", "resize", str(disk), "48G"], check=True)
+    subprocess.run(["qemu-img", "create", "-f", "qcow2", "-F", "qcow2",
+                    "-b", str(base), str(disk), "48G"], check=True)
     return disk
+
+
+def serial_marker_pattern(marker):
+    # The guest UART and host PTY may both translate LF into CRLF.
+    return re.compile(r"__CI_" + re.escape(marker) + r":(\d+)\r*\n")
 
 
 def vm_shell(child, command, timeout=300):
     # Split the marker in the shell input so the echoed command cannot match it.
     marker = secrets.token_hex(8)
     child.sendline(command + f"; rc=$?; printf '\\n%s%s:%s\\n' '__CI_' '{marker}' \"$rc\"")
-    child.expect(re.compile(r"__CI_" + marker + r":(\d+)\r?\n"), timeout=timeout)
+    child.expect(serial_marker_pattern(marker), timeout=timeout)
     output = child.before
     rc = int(child.match.group(1))
     require(rc == 0, f"Guest command failed ({rc}): {command}")
@@ -146,9 +166,13 @@ def boot(disk):
                                  "/usr/share/OVMF/OVMF_CODE.fd")
                      if Path(p).exists()), None)
     require(firmware, "OVMF firmware unavailable")
+    ram = int(os.environ.get("HAOS_RAM_MB", "4096"))
+    cpus = int(os.environ.get("HAOS_CPUS", "2"))
+    require(ram >= 2048 and cpus >= 1, "HAOS requires at least 2048 MB RAM and one vCPU")
+    log(f"QEMU resources: {ram} MiB RAM, {cpus} vCPUs")
     return pexpect.spawn("qemu-system-x86_64", [
         "-machine", "pc", "-accel", "kvm", "-cpu", "host",
-        "-smp", "2", "-m", "6144", "-bios", firmware,
+        "-smp", str(cpus), "-m", str(ram), "-bios", firmware,
         "-drive", f"file={disk},format=qcow2,if=virtio",
         "-netdev", "user,id=net0,hostfwd=tcp:127.0.0.1:8123-:8123,"
                    "hostfwd=tcp:127.0.0.1:4000-:4000,hostfwd=tcp:127.0.0.1:3000-:3000",
@@ -329,11 +353,13 @@ def main():
         with progress("Download and prepare stable HAOS disk"):
             disk = download_image(directory)
         # Git archive includes exactly the PR merge revision checked out by CI.
-        archive = directory / "apps.tar"
+        share = directory / "share"
+        share.mkdir()
+        archive = share / "apps.tar"
         with archive.open("wb") as out:
             subprocess.run(["git", "archive", "HEAD", "teslamate", "grafana", "postgres"],
                            cwd=ROOT, stdout=out, check=True)
-        handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=directory)
+        handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=share)
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         log("Starting QEMU/KVM")
@@ -346,7 +372,9 @@ def main():
             log("Copying checked-out apps to HAOS local store")
             vm_shell(child, "mkdir -p /mnt/data/supervisor/addons/local && "
                      f"curl -fsS http://10.0.2.2:{server.server_port}/apps.tar -o /tmp/apps.tar && "
-                     "tar -xf /tmp/apps.tar -C /mnt/data/supervisor/addons/local && rm /tmp/apps.tar")
+                     "tar -xf /tmp/apps.tar -C /mnt/data/supervisor/addons/local && rm /tmp/apps.tar",
+                     timeout=60)
+            log("App archive extracted successfully")
             wait_for("Home Assistant onboarding",
                      lambda: requests.get(BASE + "/api/onboarding", timeout=10).status_code == 200,
                      seconds=1200, status=lambda: guest_status(child))

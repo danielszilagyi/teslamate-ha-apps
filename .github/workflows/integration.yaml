@@ -26,7 +26,12 @@ jobs:
           test -r /dev/kvm && test -w /dev/kvm
           python3 -m venv .venv
           .venv/bin/pip install -r tests/haos/requirements.txt
+      - name: Test serial console parser
+        run: .venv/bin/python -m unittest discover -s tests/haos -p 'test_*.py'
       - name: Boot and exercise stable HAOS
+        env:
+          HAOS_RAM_MB: "6144"
+          HAOS_CPUS: "2"
         run: .venv/bin/python tests/haos/integration.py
       - name: Upload diagnostics
         if: always()
