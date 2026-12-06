@@ -84,7 +84,7 @@
       ]
     },
     {
-      "description": "PostgreSQL major upgrades require a planned data migration; keep the rolling major tag under manual control",
+      "description": "Track PostgreSQL 18 minor releases independently; major upgrades require a planned migration",
       "matchManagers": [
         "dockerfile"
       ],
@@ -94,7 +94,34 @@
       "matchFileNames": [
         "postgres/Dockerfile"
       ],
-      "enabled": false
+      "allowedVersions": "/^18\\.\\d+-alpine$/",
+      "automerge": false,
+      "bumpVersions": [
+        {
+          "name": "Bump database app version",
+          "filePatterns": [
+            "postgres/config.yaml"
+          ],
+          "matchStrings": [
+            "(?:^|\\n)version: \"(?<version>\\d+\\.\\d+\\.\\d+)\""
+          ],
+          "bumpType": "patch"
+        },
+        {
+          "name": "Sync database source references",
+          "filePatterns": [
+            "SOURCES.md"
+          ],
+          "matchStrings": [
+            "\\| postgres:(?<version>18\\.\\d+-alpine) \\|",
+            "for image in teslamate/teslamate:[^\\s]+ teslamate/grafana:[^\\s]+ postgres:(?<version>18\\.\\d+-alpine)"
+          ],
+          "bumpType": "sync"
+        }
+      ],
+      "prBodyNotes": [
+        "PostgreSQL 18 minor releases do not require a major-version migration. Review upstream release notes, ensure the HA app version was incremented, and add a changelog entry if appropriate."
+      ]
     },
     {
       "description": "Allow routine patch releases after required CI is configured",

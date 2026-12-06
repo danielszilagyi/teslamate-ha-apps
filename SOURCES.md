@@ -14,7 +14,7 @@ The repository publishes Dockerfiles, startup scripts, Supervisor configuration 
 | --- | --- |
 | teslamate/teslamate:4.5.0 | https://github.com/teslamate-org/teslamate/tree/v4.5.0 |
 | teslamate/grafana:4.5.0 | https://github.com/teslamate-org/teslamate/tree/v4.5.0 and https://github.com/grafana/grafana |
-| postgres:18-alpine | https://github.com/docker-library/postgres and https://github.com/postgres/postgres |
+| postgres:18.7-alpine | https://github.com/docker-library/postgres and https://github.com/postgres/postgres |
 
 Pinned upstream release: https://github.com/teslamate-org/teslamate/releases/tag/v4.5.0
 
@@ -40,11 +40,11 @@ docker build --pull -t vehicle-logger-grafana:local ./grafana
 docker build --pull -t vehicle-logger-postgres:local ./postgres
 ```
 
-Normal operation also requires Supervisor configuration. TeslaMate and its dashboard image are pinned to release 4.5.0. PostgreSQL tracks major version 18. Image tags can be republished, and dependency repositories may change; a release tag is not an immutable digest. Record the packaging Git commit, actual base-image digest and upstream release or source revision at build time. For example, inspect each freshly pulled base image before building:
+Normal operation also requires Supervisor configuration. TeslaMate and its dashboard image are pinned to release 4.5.0. PostgreSQL is pinned to an explicit minor release within major version 18. Image tags can be republished, and dependency repositories may change; a release tag is not an immutable digest. Record the packaging Git commit, actual base-image digest and upstream release or source revision at build time. For example, inspect each freshly pulled base image before building:
 
 ```sh
 git rev-parse HEAD
-for image in teslamate/teslamate:4.5.0 teslamate/grafana:4.5.0 postgres:18-alpine; do
+for image in teslamate/teslamate:4.5.0 teslamate/grafana:4.5.0 postgres:18.7-alpine; do
   docker pull "$image"
   docker image inspect "$image" --format '{{json .RepoDigests}} {{json .Config.Labels}}'
 done

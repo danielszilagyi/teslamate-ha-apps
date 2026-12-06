@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-FROM postgres:18-alpine
+FROM postgres:18.7-alpine
 LABEL org.opencontainers.image.title="Vehicle Logger Database" \
       org.opencontainers.image.description="Unofficial modified HAOS packaging" \
       org.opencontainers.image.source="https://github.com/danielszilagyi/vehicle-logger-ha-apps" \
