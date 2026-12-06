@@ -1,3 +1,11 @@
+# Vehicle Logger — unofficial app
+
+**This project is an unofficial community tool and is not affiliated with, endorsed by, or supported by the official TeslaMate project.**
+
+This is a modified downstream container built from the upstream application image. The custom startup wrapper reads Supervisor configuration as root, obtains MQTT credentials if configured, and drops privileges to the upstream nonroot user before executing the upstream entrypoint. Nginx rewrites responses for ingress and direct access; its master starts as root and workers drop privileges. This container is not fully rootless.
+
+**Before installing:** Home Assistant ingress is the web authentication boundary. Anyone with authorized access to the ingress panel can access the application UI; the Tesla account token flow is not web access authentication. If Home Assistant is remotely accessible, the app is remotely accessible through ingress too. Direct port 4000 is optional, disabled by default, and has no web authentication. Use a trusted network or VPN and protect remote HA access with MFA and appropriate access controls. Never forward port 4000 to the Internet.
+
 Set the database hostname and password from the PostgreSQL app. Generate a strong encryption key once and retain it across reinstalls and restores.
 
 ## MQTT
@@ -23,3 +31,9 @@ Open Web UI or enable Show in sidebar to open TeslaMate through Home Assistant. 
 ## Optional direct LAN access
 
 In the app Configuration → Network section, enter 4000 for 4000/tcp to publish the direct HTTP listener. Leave it empty to disable direct access. Restart the app after changing the mapping. Ingress and sidebar access remain available regardless of this mapping. Browse to http://<HA-LAN-IP>:4000/. TeslaMate does not provide web access authentication. Anyone who can reach the direct port can use the UI; enable only on a trusted network. Do not forward this port on your router or expose it to the Internet. Host port mappings are not LAN firewall rules.
+
+## Upstream attribution and support
+
+This project is an unofficial community tool and is not affiliated with, endorsed by, or supported by the official TeslaMate project.
+
+The application images are modified downstream container builds, not original upstream images. Upstream source: [TeslaMate](https://github.com/teslamate-org/teslamate). The upstream [license](https://github.com/teslamate-org/teslamate/blob/main/LICENSE), [NOTICE](https://github.com/teslamate-org/teslamate/blob/main/NOTICE) and [Trademark Policy](https://github.com/teslamate-org/teslamate/blob/main/TRADEMARK.md) apply as relevant; the upstream NOTICE is also reproduced in this repository. No trademark consent or upstream support is claimed. Report issues with this packaging to [this repository](https://github.com/danielszilagyi/teslamate-ha-apps/issues), not to the upstream maintainers. To obtain upstream support, reproduce the issue using an upstream-supported installation.

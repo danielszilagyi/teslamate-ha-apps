@@ -1,7 +1,7 @@
-name: TeslaMate PostgreSQL
+name: Vehicle Logger Database (Unofficial)
 version: "0.2.0"
 slug: teslamate_postgres
-description: Dedicated PostgreSQL database for TeslaMate
+description: "Unofficial dedicated PostgreSQL database for the vehicle logger apps. This project is an unofficial community tool and is not affiliated with, endorsed by, or supported by the official TeslaMate project."
 arch: [amd64, aarch64]
 startup: system
 boot: auto
