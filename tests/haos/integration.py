@@ -276,6 +276,12 @@ def test_apps(ha):
     print(f"Supervisor {supervisor['version']}", flush=True)
     with progress("Reloading Supervisor app store"):
         ha.api("/store/reload", "post", timeout=120)
+    store = ha.api("/store")
+    available = {app["slug"] for app in store["apps"]}
+    log("Local store apps: " + ", ".join(sorted(slug for slug in available
+                                                 if slug.startswith("local_"))))
+    require(set(SLUGS) <= available,
+            "Missing apps from Supervisor store: " + ", ".join(sorted(set(SLUGS) - available)))
     for slug in SLUGS:
         ha.action(slug, "install", timeout=900)
 
@@ -442,9 +448,9 @@ def main():
                 child.sendline("root")
                 child.expect(r"# ", timeout=120)
             log("Copying checked-out apps to HAOS local store")
-            vm_shell(child, "mkdir -p /mnt/data/supervisor/addons/local && "
+            vm_shell(child, "mkdir -p /mnt/data/supervisor/apps/local && "
                      f"curl -fsS http://10.0.2.2:{server.server_port}/apps.tar -o /tmp/apps.tar && "
-                     "tar -xf /tmp/apps.tar -C /mnt/data/supervisor/addons/local && rm /tmp/apps.tar",
+                     "tar -xf /tmp/apps.tar -C /mnt/data/supervisor/apps/local && rm /tmp/apps.tar",
                      timeout=60)
             log("App archive extracted successfully")
             wait_for("Home Assistant onboarding",
