@@ -2,9 +2,9 @@
 
 **This project is an unofficial community tool and is not affiliated with, endorsed by, or supported by the official TeslaMate project.**
 
-This is a modified downstream container built from the upstream application image. The custom startup wrapper reads Supervisor configuration as root, obtains MQTT credentials if configured, and drops privileges to the upstream nonroot user before executing the upstream entrypoint. Nginx rewrites responses for ingress and direct access; its master starts as root and workers drop privileges. This container is not fully rootless.
+This is a modified downstream container built from the upstream application image. The custom startup wrapper reads Supervisor configuration as root, obtains MQTT credentials if configured, and drops privileges to the upstream nonroot user before executing the upstream entrypoint. Nginx proxies ingress and direct access using a common canonical URL path; its master starts as root and workers drop privileges. This container is not fully rootless.
 
-**Before installing:** Home Assistant ingress is the web authentication boundary. Anyone with authorized access to the ingress panel can access the application UI; the Tesla account token flow is not web access authentication. If Home Assistant is remotely accessible, the app is remotely accessible through ingress too. Direct port 4000 is optional, disabled by default, and has no web authentication. Use a trusted network or VPN and protect remote HA access with MFA and appropriate access controls. Never forward port 4000 to the Internet.
+**Before installing:** Home Assistant ingress is the web authentication boundary. Anyone with authorized access to the ingress panel can access the application UI; the Tesla account token flow is not web access authentication. If Home Assistant is remotely accessible, the app is remotely accessible through ingress too. Direct port 4000 is optional, disabled by default, and has no web authentication. Use a trusted network or VPN and protect remote HA access with MFA and appropriate access controls. Never forward port 4000 to the Internet. Enabling direct access exposes the ingress identifier in LAN browser URLs, history and potentially referrers; keep the port disabled if this is unacceptable. The identifier does not replace HA ingress session authentication.
 
 ## Upstream attribution and support
 

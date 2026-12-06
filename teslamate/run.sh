@@ -41,14 +41,36 @@ if [ "$(jq -r '.mqtt_enabled' "$opts")" = true ]; then
 else
   export DISABLE_MQTT=true
 fi
-# Use a neutral URL prefix; nginx translates it per listener.
-export URL_PATH=/__ha_app_prefix__ HTTP_BINDING_ADDRESS=127.0.0.1 PORT=4001
+# Use the actual Supervisor ingress path for Phoenix route validation.
+echo "Discovering canonical ingress path..."
+if ! ingress_info=$(curl --fail --silent --show-error --connect-timeout 5 --max-time 15 \
+  -H "Authorization: Bearer ${SUPERVISOR_TOKEN:?Missing Supervisor token}" \
+  http://supervisor/addons/self/info); then
+  echo "ERROR: Cannot retrieve Supervisor ingress information." >&2
+  exit 1
+fi
+if ! URL_PATH=$(printf '%s' "$ingress_info" | jq -er '
+  .data.ingress_entry | strings | select(test("^/api/hassio_ingress/[A-Za-z0-9_-]+$"))
+'); then
+  echo "ERROR: Missing or invalid Supervisor ingress path." >&2
+  exit 1
+fi
+unset ingress_info
+export URL_PATH HTTP_BINDING_ADDRESS=127.0.0.1 PORT=4001
+# Only validated URL-safe characters are interpolated into the proxy template.
+# Do not log the ingress identifier.
+(
+  umask 077
+  sed "s|__CANONICAL_INGRESS_PATH__|$URL_PATH|g" /etc/teslamate-nginx.conf > /tmp/vehicle-logger-nginx.conf
+)
+nginx -t -c /tmp/vehicle-logger-nginx.conf
+
 unset SUPERVISOR_TOKEN
 # Preserve upstream database migration and startup behavior.
 cd /opt/app
 gosu nonroot:nonroot /bin/sh /entrypoint.sh "$@" &
 teslamate_pid=$!
-nginx -c /etc/teslamate-nginx.conf -g "daemon off;" &
+nginx -c /tmp/vehicle-logger-nginx.conf -g "daemon off;" &
 nginx_pid=$!
 trap 'kill "$teslamate_pid" "$nginx_pid" 2>/dev/null || true' EXIT
 trap 'exit 0' TERM INT

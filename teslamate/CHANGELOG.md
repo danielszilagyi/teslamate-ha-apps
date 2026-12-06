@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.7
+- Discover the actual Supervisor ingress path before starting Phoenix, so LiveView join URLs match its configured route prefix.
+- Remove artificial-prefix response and cookie rewriting from the logger proxy.
+- Preserve direct LAN access via a redirect to the canonical ingress path on the same host and port. This exposes the ingress identifier to direct-access clients; keep the optional port disabled unless the LAN is trusted.
+- Validate the generated Nginx configuration before startup.
+
+
 ## 0.1.6
 - Pin the upstream TeslaMate image to TeslaMate release 4.5.0.
 - Simplify package installation and privilege switching for the upstream Debian image.
