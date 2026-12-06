@@ -1,0 +1,43 @@
+name: HAOS integration
+on:
+  pull_request:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: haos-integration-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  integration:
+    name: Stable HAOS integration (amd64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install VM and test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf
+          sudo chmod 666 /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          python3 -m venv .venv
+          .venv/bin/pip install -r tests/haos/requirements.txt
+      - name: Test serial console parser
+        run: .venv/bin/python -m unittest discover -s tests/haos -p 'test_*.py'
+      - name: Boot and exercise stable HAOS
+        env:
+          HAOS_RAM_MB: "6144"
+          HAOS_CPUS: "2"
+        run: .venv/bin/python tests/haos/integration.py
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: haos-integration-logs
+          path: haos-logs/
+          if-no-files-found: warn
+          retention-days: 7
