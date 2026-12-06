@@ -45,11 +45,7 @@ export URL_PATH=/__ha_app_prefix__ HTTP_BINDING_ADDRESS=127.0.0.1 PORT=4001
 unset SUPERVISOR_TOKEN
 # Preserve upstream database migration and startup behavior.
 cd /opt/app
-if command -v su-exec >/dev/null; then
-  su-exec nonroot:nonroot /bin/sh /entrypoint.sh "$@" &
-else
-  gosu nonroot:nonroot /bin/sh /entrypoint.sh "$@" &
-fi
+gosu nonroot:nonroot /bin/sh /entrypoint.sh "$@" &
 teslamate_pid=$!
 nginx -c /etc/teslamate-nginx.conf -g "daemon off;" &
 nginx_pid=$!
