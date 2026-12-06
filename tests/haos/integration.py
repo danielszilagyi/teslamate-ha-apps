@@ -58,12 +58,17 @@ def download_image(directory):
     response.raise_for_status()
     release = response.json()
     version = release["tag_name"]
-    asset = next(a for a in release["assets"]
-                 if a["name"] == f"haos_ova-{version}.qcow2.xz")
+    # Use the artifact service used by upstream HAOS integration tests.
+    # GitHub release assets do not necessarily include the OVA image.
+    filename = f"haos_ova-{version}.qcow2.xz"
+    url = f"https://os-artifacts.home-assistant.io/{version}/{filename}"
     print(f"Testing HAOS {version}", flush=True)
     compressed = directory / "haos.qcow2.xz"
-    subprocess.run(["curl", "--fail", "--location", "--retry", "3",
-                    "--output", str(compressed), asset["browser_download_url"]], check=True)
+    try:
+        subprocess.run(["curl", "--fail", "--location", "--retry", "3",
+                        "--output", str(compressed), url], check=True)
+    except subprocess.CalledProcessError as exc:
+        raise RuntimeError(f"Unable to download stable HAOS OVA image: {url}") from exc
     disk = directory / "haos.qcow2"
     with disk.open("wb") as out:
         subprocess.run(["xz", "-dc", str(compressed)], stdout=out, check=True)
