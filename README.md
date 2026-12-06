@@ -26,10 +26,6 @@ The Dockerfiles extend the upstream `teslamate/teslamate` and `teslamate/grafana
 | Vehicle Logger Database | [Configuration and upgrades](postgres/DOCS.md) | [Changelog](postgres/CHANGELOG.md) |
 | Vehicle Logger Dashboards | [Configuration](grafana/DOCS.md) | [Changelog](grafana/CHANGELOG.md) |
 
-## Existing installations
-
-The repository URL and app identifiers have changed. Existing users must follow the [migration guide](MIGRATION.md) before removing their original apps or repository.
-
 ## Installation
 
 Add this repository to Settings → Apps → App store → Repositories:
