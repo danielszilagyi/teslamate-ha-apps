@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.8
+- Set startup script permissions directly when copying it into the image.
+- Wait for TeslaMate and Nginx to exit on shutdown.
+
 ## 0.1.7
 - Discover the actual Supervisor ingress path before starting Phoenix, so LiveView join URLs match its configured route prefix.
 - Remove artificial-prefix response and cookie rewriting from the logger proxy.

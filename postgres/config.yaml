@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 name: Vehicle Logger Database (Unofficial)
-version: "0.2.1"
+version: "0.2.2"
 slug: vehicle_logger_postgres
 description: "Unofficial dedicated PostgreSQL database for the vehicle logger apps. This project is an unofficial community tool and is not affiliated with, endorsed by, or supported by the official TeslaMate project."
 arch: [amd64, aarch64]

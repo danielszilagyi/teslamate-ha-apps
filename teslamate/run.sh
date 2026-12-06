@@ -72,7 +72,13 @@ gosu nonroot:nonroot /bin/sh /entrypoint.sh "$@" &
 teslamate_pid=$!
 nginx -c /tmp/vehicle-logger-nginx.conf -g "daemon off;" &
 nginx_pid=$!
-trap 'kill "$teslamate_pid" "$nginx_pid" 2>/dev/null || true' EXIT
-trap 'exit 0' TERM INT
+cleanup() {
+  trap '' TERM INT
+  kill "$teslamate_pid" "$nginx_pid" 2>/dev/null || true
+  wait "$teslamate_pid" 2>/dev/null || true
+  wait "$nginx_pid" 2>/dev/null || true
+}
+trap cleanup EXIT
+trap 'echo "Stopping TeslaMate and Nginx..."; exit 0' TERM INT
 while kill -0 "$teslamate_pid" 2>/dev/null && kill -0 "$nginx_pid" 2>/dev/null; do sleep 1; done
 exit 1
