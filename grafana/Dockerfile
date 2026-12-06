@@ -1,6 +1,7 @@
-FROM teslamate/grafana:latest
+FROM teslamate/grafana:4.5.0
 USER root
-RUN if command -v apk >/dev/null; then apk add --no-cache jq su-exec netcat-openbsd nginx curl; else apt-get update && apt-get install -y --no-install-recommends jq gosu netcat-openbsd nginx curl && rm -rf /var/lib/apt/lists/*; fi
+# The upstream Grafana image is Alpine-based.
+RUN apk add --no-cache jq su-exec netcat-openbsd nginx
 COPY nginx.conf /etc/teslamate-nginx.conf
 COPY run.sh /usr/local/bin/ha-run
 RUN chmod 755 /usr/local/bin/ha-run

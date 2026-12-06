@@ -32,11 +32,7 @@ echo "Waiting for PostgreSQL at $DATABASE_HOST:$DATABASE_PORT..."
 for i in $(seq 1 60); do
   if nc -z -w 2 "$DATABASE_HOST" "$DATABASE_PORT"; then
     echo "PostgreSQL is reachable. Starting Grafana..."
-    if command -v su-exec >/dev/null; then
-      su-exec 472:0 /run.sh "$@" &
-    else
-      gosu 472:0 /run.sh "$@" &
-    fi
+    su-exec 472:0 /run.sh "$@" &
     grafana_pid=$!
     echo "Starting Nginx..."
     nginx -c /etc/teslamate-nginx.conf -g "daemon off;" &

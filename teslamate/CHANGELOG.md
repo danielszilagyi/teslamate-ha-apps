@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.6
+- Pin the upstream TeslaMate image to TeslaMate release 4.5.0.
+- Simplify package installation and privilege switching for the upstream Debian image.
+
 ## 0.1.5
 - Redirect requests containing the internal URL prefix to the correct public path when they reach the app proxy, avoiding 404s after LiveView full-page navigation.
 - Correct cookie path rewriting for paths with or without a trailing slash.
