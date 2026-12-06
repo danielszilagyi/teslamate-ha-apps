@@ -41,7 +41,14 @@ for i in $(seq 1 60); do
     echo "Starting Nginx..."
     nginx -c /etc/teslamate-nginx.conf -g "daemon off;" &
     nginx_pid=$!
-    trap 'kill "$grafana_pid" "$nginx_pid" 2>/dev/null || true' TERM INT EXIT
+    cleanup() {
+      trap '' TERM INT
+      kill "$grafana_pid" "$nginx_pid" 2>/dev/null || true
+      wait "$grafana_pid" 2>/dev/null || true
+      wait "$nginx_pid" 2>/dev/null || true
+    }
+    trap cleanup EXIT
+    trap 'echo "Stopping Grafana and Nginx..."; exit 0' TERM INT
     while kill -0 "$grafana_pid" 2>/dev/null && kill -0 "$nginx_pid" 2>/dev/null; do sleep 1; done
     exit 1
   fi
