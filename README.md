@@ -4,6 +4,10 @@
 
 Independent Home Assistant OS (HAOS) packaging for vehicle logging, dashboards and PostgreSQL. The application containers are locally built, modified derivatives of the upstream Docker images, not the original images. Home Assistant Supervisor manages their lifecycle; no separate Docker Compose stack is needed.
 
+## License and sources
+
+Our original packaging code is licensed under [AGPL-3.0-or-later](LICENSE). Upstream components retain their own licenses. See [NOTICE](NOTICE) and [SOURCES.md](SOURCES.md) for attribution, build instructions and version-traceability limitations.
+
 ## What is modified
 
 The Dockerfiles extend the upstream `teslamate/teslamate` and `teslamate/grafana` images, install additional packages (including Nginx, jq and, where required, curl and privilege-switching utilities), and replace the image entrypoints with HA-specific startup wrappers. Nginx proxies requests and rewrites response URLs, redirects and cookie paths for ingress and optional direct access. The upstream application binaries and dashboards are inherited; the packaging, runtime and trust model are modified.

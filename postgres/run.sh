@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
 set -eu
 export POSTGRES_USER=teslamate POSTGRES_DB=teslamate PGDATA=/data/postgres18
 POSTGRES_PASSWORD=$(jq -er '.database_password | select(length > 0)' /data/options.json)
