@@ -21,6 +21,7 @@ import websocket
 
 ROOT = Path(__file__).resolve().parents[2]
 LOGS = ROOT / "haos-logs"
+GUEST_IP = "10.0.2.15"
 BASE = "http://127.0.0.1:8123"
 WS = "ws://127.0.0.1:8123/api/websocket"
 SLUGS = ["core_mosquitto", "local_vehicle_logger_postgres",
@@ -174,8 +175,10 @@ def boot(disk):
         "-machine", "pc", "-accel", "kvm", "-cpu", "host",
         "-smp", str(cpus), "-m", str(ram), "-bios", firmware,
         "-drive", f"file={disk},format=qcow2,if=virtio",
-        "-netdev", "user,id=net0,hostfwd=tcp:127.0.0.1:8123-:8123,"
-                   "hostfwd=tcp:127.0.0.1:4000-:4000,hostfwd=tcp:127.0.0.1:3000-:3000",
+        "-netdev", f"user,id=net0,net=10.0.2.0/24,dhcpstart={GUEST_IP},"
+                   f"hostfwd=tcp:127.0.0.1:8123-{GUEST_IP}:8123,"
+                   f"hostfwd=tcp:127.0.0.1:4000-{GUEST_IP}:4000,"
+                   f"hostfwd=tcp:127.0.0.1:3000-{GUEST_IP}:3000",
         "-device", "virtio-net-pci,netdev=net0",
         "-display", "none", "-chardev",
         f"stdio,id=serial0,signal=off,logfile={disk.parent / 'serial.raw.log'}",
@@ -313,6 +316,64 @@ def test_apps(ha):
     print("HAOS integration passed", flush=True)
 
 
+def onboarding_ready():
+    # Ignore host HTTP proxy settings for loopback requests.
+    with requests.Session() as session:
+        session.trust_env = False
+        return session.get(BASE + "/api/onboarding", timeout=5).status_code == 200
+
+
+def network_snapshot(child):
+    command = (
+        "ip -4 addr show; ip -4 route; ss -lnt; "
+        "docker ps -a --format '{{.Names}}: {{.Image}} {{.Status}}'; "
+        "for addr in 127.0.0.1 " + GUEST_IP + "; do "
+        "printf 'Guest %s onboarding: ' \"$addr\"; "
+        "curl --noproxy '*' -sS --max-time 5 -o /dev/null "
+        "-w 'HTTP %{http_code}\\n' \"http://$addr:8123/api/onboarding\" || true; "
+        "done"
+    )
+    output = vm_shell(child, command, timeout=25)
+    log("Guest network:\n" + output.strip())
+    result = subprocess.run(
+        ["curl", "--noproxy", "*", "-sS", "-v", "--max-time", "5",
+         "-o", "/dev/null", "-w", "HTTP %{http_code}\n",
+         BASE + "/api/onboarding"], capture_output=True, text=True,
+    )
+    host_output = result.stderr + result.stdout
+    log("Runner HTTP probe:\n" + host_output.strip())
+    with (LOGS / "network.log").open("a") as out:
+        out.write(redact(output + "\n" + host_output + "\n"))
+    statuses = re.findall(r"Guest (?:127\.0\.0\.1|10\.0\.2\.15) onboarding: HTTP (\d{3})", output)
+    return statuses, result.returncode == 0 and result.stdout.strip() == "HTTP 200"
+
+
+def onboarding_status(child):
+    """Stop early when guest HTTP is healthy but host forwarding is broken."""
+    first_ready = None
+
+    def report():
+        nonlocal first_ready
+        if not child.isalive():
+            raise RuntimeError("QEMU exited while waiting for onboarding")
+        try:
+            statuses, host_ready = network_snapshot(child)
+        except (pexpect.ExceptionPexpect, OSError):
+            log("Guest network snapshot unavailable")
+            return
+        if len(statuses) == 2 and statuses[0] == "200" and not host_ready:
+            if first_ready is None:
+                first_ready = time.monotonic()
+            elif time.monotonic() - first_ready >= 60:
+                raise RuntimeError(
+                    "Core onboarding works inside HAOS but not from runner; "
+                    "see network.log for guest IP, listeners and HTTP probes"
+                )
+        else:
+            first_ready = None
+    return report
+
+
 def guest_status(child):
     """Read only container names/status and disk usage, not secrets or logs."""
     if not child.isalive():
@@ -335,6 +396,10 @@ def redact(output):
 def diagnostics(child):
     if not child.isalive():
         return
+    try:
+        network_snapshot(child)
+    except Exception:
+        log("Final network snapshot unavailable")
     for name in ("hassio_supervisor", "homeassistant",
                  *("addon_" + slug for slug in SLUGS)):
         try:
@@ -347,6 +412,10 @@ def diagnostics(child):
 
 
 def main():
+    # Preserve configured proxies for public downloads, but bypass them locally.
+    for key in ("NO_PROXY", "no_proxy"):
+        existing = os.environ.get(key, "")
+        os.environ[key] = ",".join(filter(None, (existing, "127.0.0.1", "localhost")))
     LOGS.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="haos-ci-") as temp:
         directory = Path(temp)
@@ -376,8 +445,8 @@ def main():
                      timeout=60)
             log("App archive extracted successfully")
             wait_for("Home Assistant onboarding",
-                     lambda: requests.get(BASE + "/api/onboarding", timeout=10).status_code == 200,
-                     seconds=1200, status=lambda: guest_status(child))
+                     onboarding_ready,
+                     seconds=1200, status=onboarding_status(child))
             with progress("Onboarding disposable HA administrator"):
                 ha = HA(authenticate())
             wait_for("Supervisor API ready", lambda: ha.api("/supervisor/info"), seconds=300)
