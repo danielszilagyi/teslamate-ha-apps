@@ -86,6 +86,12 @@ The apps are running on two independent HAOS installations, including a migrated
 
 This is an independently maintained deployment method, not an officially supported installation method of the TeslaMate project. TeslaMate and Grafana are pinned to upstream release `4.5.0`; upgrades require an explicit base-image tag change and app version bump. PostgreSQL remains pinned to its major version. The apps declare amd64 and aarch64 support, subject to upstream image availability. Not every architecture, upgrade path or backup/restore scenario has been tested.
 
+## Dependency updates
+
+Renovate groups stable releases of the two TeslaMate base images, increments both HA app patch versions, and synchronizes the release references in this README and SOURCES.md. PostgreSQL major upgrades remain manual. CI checks the matching upstream versions, source references, upstream LICENSE and NOTICE, app version increments when a base image changes, shell syntax and native amd64/aarch64 Docker builds.
+
+Install the [Renovate GitHub App](https://github.com/apps/renovate) for this repository. Before enabling automatic patch updates, configure a GitHub branch ruleset for main requiring the **CI / validation** check (GitHub may display the check as **validation**), requiring pull requests and up-to-date branches, without a mandatory human approval or bot bypass. Disable force pushes and deletion. Enable repository auto-merge if desired. After the CI workflow has run successfully and the ruleset is active, set the last package rule's automerge to true; Renovate will manage merging after tests pass. Minor and major updates remain manual. Verify the first generated Renovate PR before enabling automatic merging; native bumpVersions is experimental. CI does not exercise actual HAOS ingress, vehicle authentication or database migrations.
+
 ## Upstream attribution and support
 
 This project is an unofficial community tool and is not affiliated with, endorsed by, or supported by the official TeslaMate project.
