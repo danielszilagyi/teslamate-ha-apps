@@ -272,7 +272,7 @@ def ready_http(url, expected):
     return response.status_code == 200 and expected.lower() in response.text.lower()
 
 
-def test_apps(ha, supervisor):
+def test_apps(ha, supervisor, child):
     require(supervisor["version"] == supervisor["version_latest"],
             "Supervisor is not on the latest stable version")
     print(f"Supervisor {supervisor['version']}", flush=True)
@@ -314,6 +314,84 @@ def test_apps(ha, supervisor):
     wait_for("Grafana HTTP", lambda: ready_http("http://127.0.0.1:3000/login", "Grafana"),
              seconds=420)
 
+    # A unique row in a disposable test table must survive stopping the database.
+    marker = secrets.randbelow(2**30) + 1
+    database_sql(child, db,
+                 "CREATE TABLE public.haos_ci_persistence (value integer NOT NULL); "
+                 f"INSERT INTO public.haos_ci_persistence VALUES ({marker});")
+    wait_for_mqtt(child, logger)
+    check_web_apps(ha, logger, grafana, marker)
+
+    # Stop dependents before the database; verify the data before starting them again.
+    log("Restarting database and dependent apps to verify persistence")
+    for slug in (grafana, logger, db):
+        stop_app(ha, slug)
+    ha.action(db, "start")
+    wait_for("PostgreSQL started after restart", lambda: ha.state(db, "started"))
+    wait_for("PostgreSQL persistent marker", lambda: str(marker) in database_sql(
+        child, db, "SELECT value FROM public.haos_ci_persistence").splitlines())
+    log("PostgreSQL retained its committed test row across restart")
+
+    ha.action(logger, "start")
+    wait_for("TeslaMate HTTP after restart",
+             lambda: ready_http("http://127.0.0.1:4000/", "TeslaMate"), seconds=420)
+    wait_for_mqtt(child, logger)
+    ha.action(grafana, "start")
+    wait_for("Grafana HTTP after restart",
+             lambda: ready_http("http://127.0.0.1:3000/login", "Grafana"), seconds=420)
+    check_web_apps(ha, logger, grafana, marker)
+    log("Database, logger and Grafana restart checks passed")
+
+    for slug in reversed(SLUGS):
+        stop_app(ha, slug)
+    print("HAOS integration passed", flush=True)
+
+
+def stop_app(ha, slug):
+    ha.action(slug, "stop")
+    wait_for(f"{APP_NAMES[slug]} stopped", lambda: ha.state(slug, "stopped"))
+
+
+def database_sql(child, slug, sql):
+    # Execute psql over the guest's local Unix socket; no password enters serial logs.
+    command = (f"docker exec {shlex.quote('app_' + slug)} "
+               "psql -X -w -U teslamate -d teslamate -v ON_ERROR_STOP=1 -Atc "
+               + shlex.quote(sql))
+    return vm_shell(child, command, timeout=30)
+
+
+def wait_for_mqtt(child, slug):
+    # Tortoise311 invokes TeslaMate's :up handler after the broker accepts CONNECT.
+    # Limit logs to the current container start so a previous connection cannot pass.
+    name = shlex.quote("app_" + slug)
+    command = (
+        "started=$(docker inspect -f '{{.State.StartedAt}}' " + name + ") && "
+        'docker logs --since "$started" ' + name + " 2>&1 | "
+        "grep -E 'MQTT connection has been (established|dropped)|"
+        "MQTT connection is terminating|MQTT Client has been terminated' | "
+        "tail -n 1 | grep -Fq 'MQTT connection has been established'"
+    )
+
+    def connected():
+        vm_shell(child, command, timeout=15)
+        return True
+
+    wait_for("TeslaMate MQTT broker connection", connected, seconds=120)
+    log("TeslaMate MQTT broker connection established in current startup")
+
+
+def grafana_query(client, grafana_url, source, sql):
+    query = client.post(grafana_url + "/api/ds/query", json={"queries": [{
+        "refId": "A", "datasource": {"uid": source["uid"], "type": source["type"]},
+        "rawSql": sql, "format": "table", "editorMode": "code",
+    }], "from": "now-5m", "to": "now"}, timeout=30)
+    query.raise_for_status()
+    result = query.json()["results"]["A"]
+    require(not result.get("error"), "Grafana PostgreSQL datasource query failed")
+    return result["frames"][0]["data"]["values"]
+
+
+def check_web_apps(ha, logger, grafana, marker):
     # Real authenticated Core/Supervisor ingress, no direct backend shortcuts.
     for slug, expected in ((logger, "teslamate"), (grafana, "grafana")):
         response = wait_for(f"{slug} ingress",
@@ -321,19 +399,24 @@ def test_apps(ha, supervisor):
         require(expected in response.text.lower(), f"Unexpected {slug} ingress page")
         print(f"{slug}: authenticated ingress works", flush=True)
 
-    # Check that ingress requires a session and maps it to the Grafana admin.
     for slug in (logger, grafana):
-        path = ha.info(slug)["ingress_entry"]
+        info = ha.info(slug)
+        path = info["ingress_entry"]
         anonymous = requests.get(BASE + path + "/", timeout=20, allow_redirects=False)
         require(anonymous.status_code in (401, 403),
                 f"{slug}: unauthenticated ingress returned HTTP {anonymous.status_code}")
     require(ha.ingress(grafana, "api/user").json().get("login") == "admin",
             "Grafana ingress did not authenticate the administrator")
 
-    # Direct access must not inherit the ingress administrator identity.
+    # Direct access must not inherit the ingress administrator identity, even with
+    # a spoofed proxy authentication header.
     grafana_url = "http://127.0.0.1:3000"
-    anonymous = requests.get(grafana_url + "/api/user", timeout=20, allow_redirects=False)
-    require(anonymous.status_code == 401, "Grafana direct API allows anonymous access")
+    for headers in ({}, {"X-TeslaMate-User": "admin"}):
+        anonymous = requests.get(grafana_url + "/api/user", headers=headers,
+                                 timeout=20, allow_redirects=False)
+        require(anonymous.status_code == 401, "Grafana direct API allows anonymous access "
+                f"with {'forged proxy header' if headers else 'no credentials'}")
+    log("Grafana rejected forged administrator header on direct port")
     with requests.Session() as client:
         client.auth = ("admin", PASSWORD)
         user = client.get(grafana_url + "/api/user", timeout=20)
@@ -345,20 +428,13 @@ def test_apps(ha, supervisor):
         datasource = client.get(grafana_url + "/api/datasources/name/TeslaMate", timeout=20)
         datasource.raise_for_status()
         source = datasource.json()
-        query = client.post(grafana_url + "/api/ds/query", json={"queries": [{
-            "refId": "A", "datasource": {"uid": source["uid"], "type": source["type"]},
-            "rawSql": "SELECT 1 AS value", "format": "table", "editorMode": "code",
-        }], "from": "now-5m", "to": "now"}, timeout=30)
-        query.raise_for_status()
-        result = query.json()["results"]["A"]
-        require(not result.get("error") and result["frames"][0]["data"]["values"] == [[1]],
-                "Grafana TeslaMate PostgreSQL datasource query failed")
-        log("Grafana authentication and PostgreSQL datasource query passed")
-    for slug in reversed(SLUGS):
-        ha.action(slug, "stop")
-        wait_for(f"{APP_NAMES[slug]} stopped", lambda: ha.state(slug, "stopped"))
-    print("HAOS integration passed", flush=True)
-
+        require(grafana_query(client, grafana_url, source,
+                              "SELECT count(*)::integer AS value FROM public.cars") == [[0]],
+                "TeslaMate cars schema missing or unexpected vehicle data in fresh installation")
+        require(grafana_query(client, grafana_url, source,
+                              "SELECT value FROM public.haos_ci_persistence") == [[marker]],
+                "Grafana PostgreSQL datasource did not return the persistent test row")
+        log("Grafana authentication, TeslaMate schema and persistence queries passed")
 
 def onboarding_ready():
     # Ignore host HTTP proxy settings for loopback requests.
@@ -504,7 +580,7 @@ def main():
                     current = ha.api("/supervisor/info")
                     return current if current["version"] == current["version_latest"] else None
                 info = wait_for("stable Supervisor update", stable_supervisor, seconds=600)
-            test_apps(ha, info)
+            test_apps(ha, info, child)
             failed = False
         finally:
             log("Collecting guest diagnostics")

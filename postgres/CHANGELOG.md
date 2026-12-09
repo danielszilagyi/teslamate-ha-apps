@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.2.3
+- Remove redundant Supervisor defaults from the app configuration; behavior is unchanged.
+
 ## 0.2.2
 - Set startup script permissions directly when copying it into the image.
 

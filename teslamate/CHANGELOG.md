@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.9
+- Remove redundant Supervisor defaults from the app configuration; behavior is unchanged.
+
 ## 0.1.8
 - Set startup script permissions directly when copying it into the image.
 - Wait for TeslaMate and Nginx to exit on shutdown.
