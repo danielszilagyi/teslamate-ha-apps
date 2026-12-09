@@ -38,6 +38,8 @@ for _ in $(seq 1 60); do
     echo "Starting Nginx..."
     nginx -c /etc/teslamate-nginx.conf -g "daemon off;" &
     nginx_pid=$!
+    # Invoked indirectly by the EXIT trap.
+    # shellcheck disable=SC2329
     cleanup() {
       trap '' TERM INT
       kill "$grafana_pid" "$nginx_pid" 2>/dev/null || true
