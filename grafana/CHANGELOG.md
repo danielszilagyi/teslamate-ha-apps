@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.6
+- Set startup script permissions directly when copying it into the image.
+
 ## 0.1.5
 - Pin the upstream Grafana dashboard image to TeslaMate release 4.5.0.
 - Simplify package installation and privilege switching for the upstream Alpine image.

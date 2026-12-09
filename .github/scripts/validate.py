@@ -31,15 +31,14 @@ def image(app, ref=None):
 
 
 apps = ("teslamate", "grafana", "postgres")
-for app in apps:
-    app_version(app)
-    image(app)
+versions = {app: app_version(app) for app in apps}
+images = {app: image(app) for app in apps}
 
-tag = image("teslamate").removeprefix("teslamate/teslamate:")
+tag = images["teslamate"].removeprefix("teslamate/teslamate:")
 require(re.fullmatch(r"\d+\.\d+\.\d+", tag), "Expected a stable upstream TeslaMate version")
-require(image("grafana") == f"teslamate/grafana:{tag}", "TeslaMate image versions differ")
+require(images["grafana"] == f"teslamate/grafana:{tag}", "TeslaMate image versions differ")
 sources = read("SOURCES.md")
-postgres_image = image("postgres")
+postgres_image = images["postgres"]
 require(re.fullmatch(r"postgres:18\.\d+-alpine", postgres_image), "Expected an explicit PostgreSQL 18 minor Alpine tag; major upgrades require manual review")
 require(f"| {postgres_image} |" in sources, "PostgreSQL source table differs from Dockerfile")
 require(f"for image in teslamate/teslamate:{tag} teslamate/grafana:{tag} {postgres_image};" in sources, "PostgreSQL source build example differs from Dockerfile")
@@ -68,8 +67,17 @@ base = os.environ.get("BASE_SHA")
 if base:
     for app in apps:
         previous = app_version(app, base)
-        current = app_version(app)
+        current = versions[app]
         require(current >= previous, f"{app}: version decreased")
-        if image(app) != image(app, base):
-            require(current > previous, f"{app}: base image changed without an app version bump")
+        # Any runtime packaging change must be published as an app update.
+        changed = subprocess.check_output(
+            ["git", "diff", "--name-only", base, "HEAD", "--", f"{app}/"],
+            text=True,
+        ).splitlines()
+        runtime = [path for path in changed if Path(path).suffix.lower() not in
+                   (".md", ".png", ".jpg", ".jpeg", ".svg", ".webp")]
+        if runtime:
+            require(current > previous,
+                    f"{app}: runtime packaging changed without an app version bump: "
+                    + ", ".join(runtime))
 print("Packaging release validation passed.")

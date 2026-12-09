@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.2.2
+- Set startup script permissions directly when copying it into the image.
+
 ## 0.2.1
 - Pin the PostgreSQL base image to 18.7-alpine.
 - Track PostgreSQL 18 minor releases with Renovate; major upgrades remain manual.

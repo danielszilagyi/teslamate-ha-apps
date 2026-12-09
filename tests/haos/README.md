@@ -4,7 +4,7 @@ The separate HAOS integration workflow boots the latest stable official HAOS OVA
 
 Runs on PRs, daily and by manual dispatch. This is initially informational, not a required status check. Existing native build CI remains unchanged.
 
-Coverage: Supervisor-mediated app installs and options, Mosquitto service discovery and canonical ingress path discovery through successful logger startup, PostgreSQL initialization, logger and Grafana HTTP availability, authenticated ingress, Grafana database health and Supervisor stop operations. The test does not exercise vehicle data, authenticated TeslaMate LiveView navigation, database upgrade migrations or ARM64 HAOS. It does not prove that every API remains compatible.
+Coverage: Supervisor-mediated app installs and options, Mosquitto service discovery and canonical ingress path discovery through successful logger startup, PostgreSQL initialization, logger and Grafana HTTP availability, authenticated ingress, Grafana direct authentication, anonymous ingress rejection, Grafana ingress administrator identity, internal database health, an actual PostgreSQL datasource query and Supervisor stop operations. The test does not exercise vehicle data, authenticated TeslaMate LiveView navigation, database upgrade migrations or ARM64 HAOS. It does not prove that every API remains compatible.
 
 Run locally on Linux with KVM, QEMU, OVMF, xz, curl and Python installed: create a virtual environment, install tests/haos/requirements.txt, then run python tests/haos/integration.py from a clean Git checkout. Ports 8123, 4000 and 3000 must be free. The first run downloads HAOS and builds all apps in the guest. Logs are collected in haos-logs/.
 

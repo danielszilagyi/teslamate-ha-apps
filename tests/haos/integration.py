@@ -210,7 +210,6 @@ def authenticate():
 class HA:
     def __init__(self, token):
         self.token = token
-        self.counter = 0
 
     def call(self, kind, socket_timeout=60, **fields):
         # A fresh socket per command is resilient to Supervisor reconnects.
@@ -218,11 +217,11 @@ class HA:
             require(json.loads(sock.recv())["type"] == "auth_required", "Unexpected WS greeting")
             sock.send(json.dumps({"type": "auth", "access_token": self.token}))
             require(json.loads(sock.recv())["type"] == "auth_ok", "HA WS authentication failed")
-            self.counter += 1
-            sock.send(json.dumps({"id": self.counter, "type": kind, **fields}))
+            # Each command uses a new WebSocket connection.
+            sock.send(json.dumps({"id": 1, "type": kind, **fields}))
             while True:
                 result = json.loads(sock.recv())
-                if result.get("id") != self.counter:
+                if result.get("id") != 1:
                     continue
                 require(result.get("success"), f"{kind} {fields.get('endpoint', '')}: "
                         f"{result.get('error', {}).get('message', 'failed')}")
@@ -268,13 +267,12 @@ class HA:
         return self.info(slug)["state"] == expected
 
 
-def ready_http(url, expected, **kwargs):
-    response = requests.get(url, timeout=15, **kwargs)
+def ready_http(url, expected):
+    response = requests.get(url, timeout=15)
     return response.status_code == 200 and expected.lower() in response.text.lower()
 
 
-def test_apps(ha):
-    supervisor = ha.api("/supervisor/info")
+def test_apps(ha, supervisor):
     require(supervisor["version"] == supervisor["version_latest"],
             "Supervisor is not on the latest stable version")
     print(f"Supervisor {supervisor['version']}", flush=True)
@@ -323,10 +321,39 @@ def test_apps(ha):
         require(expected in response.text.lower(), f"Unexpected {slug} ingress page")
         print(f"{slug}: authenticated ingress works", flush=True)
 
-    # Verify Grafana direct API works with its own configured administrator.
-    health = requests.get("http://127.0.0.1:3000/api/health", timeout=20)
-    health.raise_for_status()
-    require(health.json().get("database") == "ok", "Grafana database health failed")
+    # Check that ingress requires a session and maps it to the Grafana admin.
+    for slug in (logger, grafana):
+        path = ha.info(slug)["ingress_entry"]
+        anonymous = requests.get(BASE + path + "/", timeout=20, allow_redirects=False)
+        require(anonymous.status_code in (401, 403),
+                f"{slug}: unauthenticated ingress returned HTTP {anonymous.status_code}")
+    require(ha.ingress(grafana, "api/user").json().get("login") == "admin",
+            "Grafana ingress did not authenticate the administrator")
+
+    # Direct access must not inherit the ingress administrator identity.
+    grafana_url = "http://127.0.0.1:3000"
+    anonymous = requests.get(grafana_url + "/api/user", timeout=20, allow_redirects=False)
+    require(anonymous.status_code == 401, "Grafana direct API allows anonymous access")
+    with requests.Session() as client:
+        client.auth = ("admin", PASSWORD)
+        user = client.get(grafana_url + "/api/user", timeout=20)
+        user.raise_for_status()
+        require(user.json().get("login") == "admin", "Grafana direct authentication failed")
+        health = client.get(grafana_url + "/api/health", timeout=20)
+        health.raise_for_status()
+        require(health.json().get("database") == "ok", "Grafana internal database health failed")
+        datasource = client.get(grafana_url + "/api/datasources/name/TeslaMate", timeout=20)
+        datasource.raise_for_status()
+        source = datasource.json()
+        query = client.post(grafana_url + "/api/ds/query", json={"queries": [{
+            "refId": "A", "datasource": {"uid": source["uid"], "type": source["type"]},
+            "rawSql": "SELECT 1 AS value", "format": "table", "editorMode": "code",
+        }], "from": "now-5m", "to": "now"}, timeout=30)
+        query.raise_for_status()
+        result = query.json()["results"]["A"]
+        require(not result.get("error") and result["frames"][0]["data"]["values"] == [[1]],
+                "Grafana TeslaMate PostgreSQL datasource query failed")
+        log("Grafana authentication and PostgreSQL datasource query passed")
     for slug in reversed(SLUGS):
         ha.action(slug, "stop")
         wait_for(f"{APP_NAMES[slug]} stopped", lambda: ha.state(slug, "stopped"))
@@ -364,7 +391,7 @@ def network_snapshot(child, detailed=False):
     host_output = result.stderr + result.stdout
     with (LOGS / "network.log").open("a") as out:
         out.write(redact(output + "\n" + host_output + "\n"))
-    statuses = re.findall(r"Guest (?:127\.0\.0\.1|10\.0\.2\.15) onboarding: HTTP (\d{3})", output)
+    statuses = re.findall(rf"Guest (?:127\.0\.0\.1|{re.escape(GUEST_IP)}) onboarding: HTTP (\d{{3}})", output)
     runner = result.stdout.strip() or "unavailable"
     if detailed:
         log("Guest network:\n" + redact(output.strip()))
@@ -415,11 +442,14 @@ def diagnostics(child, failed):
             network_snapshot(child, detailed=True)
         except Exception:
             log("Final network snapshot unavailable")
-    for name in ("hassio_supervisor", "homeassistant",
-                 *("addon_" + slug for slug in SLUGS)):
+    for name in ("hassio_supervisor", "homeassistant", *SLUGS):
         try:
-            output = vm_shell(child, f"docker logs --tail 200 {shlex.quote(name)} 2>&1 || true",
-                              timeout=20)
+            candidates = (f"app_{name}", f"addon_{name}") if name in SLUGS else (name,)
+            command = " || ".join(
+                f"docker logs --tail 200 {shlex.quote(candidate)} 2>&1"
+                for candidate in candidates
+            )
+            output = vm_shell(child, command + " || true", timeout=20)
             # Disposable credentials should not appear in uploaded artifacts.
             (LOGS / f"{name}.log").write_text(redact(output))
         except Exception:
@@ -465,16 +495,16 @@ def main():
                      seconds=1200, status=onboarding_status(child))
             with progress("Onboarding disposable HA administrator"):
                 ha = HA(authenticate())
-            wait_for("Supervisor API ready", lambda: ha.api("/supervisor/info"), seconds=300)
+            info = wait_for("Supervisor API ready", lambda: ha.api("/supervisor/info"), seconds=300)
             # Fresh HAOS may ship an older Supervisor; use stable channel only.
-            info = ha.api("/supervisor/info")
             if info["version"] != info["version_latest"]:
                 with progress("Updating Supervisor to stable release"):
                     vm_shell(child, "ha supervisor update --no-progress", timeout=600)
-                wait_for("stable Supervisor update",
-                         lambda: (lambda x: x["version"] == x["version_latest"])(
-                             ha.api("/supervisor/info")), seconds=600)
-            test_apps(ha)
+                def stable_supervisor():
+                    current = ha.api("/supervisor/info")
+                    return current if current["version"] == current["version_latest"] else None
+                info = wait_for("stable Supervisor update", stable_supervisor, seconds=600)
+            test_apps(ha, info)
             failed = False
         finally:
             log("Collecting guest diagnostics")
