@@ -8,7 +8,7 @@
     "github-actions",
     "custom.regex"
   ],
-  "automerge": false,
+  "automerge": true,
   "pinDigests": false,
   "packageRules": [
     {
@@ -97,7 +97,7 @@
         "postgres/Dockerfile"
       ],
       "allowedVersions": "/^18\\.\\d+-alpine$/",
-      "automerge": false,
+      "automerge": true,
       "bumpVersions": [
         {
           "name": "Bump database app version",
@@ -137,7 +137,7 @@
       "matchUpdateTypes": [
         "patch"
       ],
-      "automerge": false
+      "automerge": true
     },
     {
       "description": "Pin GitHub Actions to immutable commit SHAs",
@@ -150,7 +150,7 @@
       "pinDigests": true
     }
   ],
-  "platformAutomerge": false,
+  "platformAutomerge": true,
   "rebaseWhen": "behind-base-branch",
   "customManagers": [
     {
