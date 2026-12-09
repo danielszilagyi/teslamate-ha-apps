@@ -5,7 +5,8 @@
   ],
   "enabledManagers": [
     "dockerfile",
-    "github-actions"
+    "github-actions",
+    "custom.regex"
   ],
   "automerge": false,
   "pinDigests": false,
@@ -150,5 +151,20 @@
     }
   ],
   "platformAutomerge": false,
-  "rebaseWhen": "behind-base-branch"
+  "rebaseWhen": "behind-base-branch",
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Track Ubuntu runner versions in the CI build matrix",
+      "managerFilePatterns": [
+        "/^\\.github\\/workflows\\/ci\\.yaml$/"
+      ],
+      "matchStrings": [
+        "(?:^|\\n)[ \\t]+runner:[ \\t]+(?<depName>ubuntu)-(?<currentValue>\\d{2}\\.\\d{2}(?:-arm)?)[ \\t]*\\r?(?:\\n|$)"
+      ],
+      "datasourceTemplate": "github-runners",
+      "versioningTemplate": "docker",
+      "depTypeTemplate": "github-runner"
+    }
+  ]
 }
