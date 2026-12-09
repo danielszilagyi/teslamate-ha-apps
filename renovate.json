@@ -137,6 +137,16 @@
         "patch"
       ],
       "automerge": false
+    },
+    {
+      "description": "Pin GitHub Actions to immutable commit SHAs",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchDepTypes": [
+        "action"
+      ],
+      "pinDigests": true
     }
   ],
   "platformAutomerge": false,
