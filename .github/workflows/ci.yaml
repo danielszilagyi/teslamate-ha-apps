@@ -21,7 +21,7 @@ jobs:
           done
       - name: Validate Renovate configuration
         run: |
-          docker run --rm -v "$PWD/renovate.json:/usr/src/app/renovate.json:ro" --entrypoint renovate-config-validator ghcr.io/renovatebot/renovate:45.16.2 /usr/src/app/renovate.json
+          docker run --rm -v "$PWD/.github/renovate.json:/usr/src/app/renovate.json:ro" --entrypoint renovate-config-validator ghcr.io/renovatebot/renovate:45.16.2 /usr/src/app/renovate.json
       - name: Validate versions and source references
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
