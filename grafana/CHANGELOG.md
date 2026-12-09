@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.7
+- Remove redundant Supervisor defaults from the app configuration; behavior is unchanged.
+- Mark the database readiness retry loop variable as intentionally unused.
+
 ## 0.1.6
 - Set startup script permissions directly when copying it into the image.
 

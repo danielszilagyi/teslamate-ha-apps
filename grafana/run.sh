@@ -30,7 +30,7 @@ export GF_AUTH_BASIC_ENABLED=true GF_AUTH_DISABLE_LOGIN_FORM=false
 export GF_AUTH_DISABLE_SIGNOUT_MENU=false GF_AUTH_ANONYMOUS_ENABLED=false
 export GF_SERVER_ENABLE_GZIP=false GF_USERS_ALLOW_SIGN_UP=false
 echo "Waiting for PostgreSQL at $DATABASE_HOST:$DATABASE_PORT..."
-for i in $(seq 1 60); do
+for _ in $(seq 1 60); do
   if nc -z -w 2 "$DATABASE_HOST" "$DATABASE_PORT"; then
     echo "PostgreSQL is reachable. Starting Grafana..."
     su-exec 472:0 /run.sh "$@" &
@@ -38,6 +38,8 @@ for i in $(seq 1 60); do
     echo "Starting Nginx..."
     nginx -c /etc/teslamate-nginx.conf -g "daemon off;" &
     nginx_pid=$!
+    # Invoked indirectly by the EXIT trap.
+    # shellcheck disable=SC2329
     cleanup() {
       trap '' TERM INT
       kill "$grafana_pid" "$nginx_pid" 2>/dev/null || true

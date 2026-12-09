@@ -19,6 +19,25 @@ jobs:
           for app in teslamate grafana postgres; do
             sh -n "$app/run.sh"
           done
+      - name: ShellCheck startup scripts
+        run: |
+          if ! command -v shellcheck >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y shellcheck
+          fi
+          shellcheck teslamate/run.sh grafana/run.sh postgres/run.sh
+      - name: Lint Vehicle Logger app configuration
+        uses: frenck/action-app-linter@479f4f053b96ed00a83ce2c7d8f858e22475aa98 # v2.21.3
+        with:
+          path: ./teslamate
+      - name: Lint Dashboards app configuration
+        uses: frenck/action-app-linter@479f4f053b96ed00a83ce2c7d8f858e22475aa98 # v2.21.3
+        with:
+          path: ./grafana
+      - name: Lint PostgreSQL app configuration
+        uses: frenck/action-app-linter@479f4f053b96ed00a83ce2c7d8f858e22475aa98 # v2.21.3
+        with:
+          path: ./postgres
       - name: Validate Renovate configuration
         run: |
           docker run --rm -v "$PWD/.github/renovate.json:/usr/src/app/renovate.json:ro" --entrypoint renovate-config-validator ghcr.io/renovatebot/renovate:45.16.2 /usr/src/app/renovate.json
